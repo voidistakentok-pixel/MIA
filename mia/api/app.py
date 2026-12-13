@@ -1,0 +1,79 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+import logging
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from mia import __version__
+from mia.config import Settings, get_settings
+from mia.db.session import create_engine
+from mia.logging_config import configure_logging
+
+logger = logging.getLogger("mia.api")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level, settings.log_json)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine = create_engine(settings)
+        app.state.engine = engine
+        app.state.settings = settings
+        logger.info("api started", extra={"app_env": settings.app_env, "version": __version__})
+        try:
+            yield
+        finally:
+            await engine.dispose()
+            logger.info("api stopped")
+
+    app = FastAPI(title="Market Intelligence AI", version=__version__, lifespan=lifespan)
+
+    @app.get("/health", tags=["system"])
+    async def health() -> dict[str, str]:
+        """Liveness: the process is up. Does not touch dependencies."""
+        return {"status": "ok", "version": __version__}
+
+    @app.get("/health/ready", tags=["system"])
+    async def ready() -> JSONResponse:
+        """Readiness: PostgreSQL answers and the data directory is writable."""
+        checks = {
+            "database": await _check_database(app),
+            "data_dir": _check_data_dir(settings.data_dir),
+        }
+        ok = all(v == "ok" for v in checks.values())
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ready" if ok else "not_ready", "checks": checks},
+        )
+
+    return app
+
+
+async def _check_database(app: FastAPI) -> str:
+    engine = getattr(app.state, "engine", None)
+    if engine is None:
+        return "error: engine not initialised"
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        return "ok"
+    except Exception as exc:  # noqa: BLE001 - report any driver error as a failed check
+        logger.warning("database readiness check failed", extra={"error": type(exc).__name__})
+        return f"error: {type(exc).__name__}"
+
+
+def _check_data_dir(path: Path) -> str:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return f"error: {exc.__class__.__name__}"
+    return "ok" if os.access(path, os.W_OK) else "error: not writable"

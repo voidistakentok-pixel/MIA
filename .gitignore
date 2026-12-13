@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+# Local data lake contents are large and reproducible; keep only the directory marker.
+data/*
+!data/.gitkeep

@@ -1,0 +1,142 @@
+"""Phase 1 relational schema: reference data only.
+
+Market prices, fundamentals, news, and bitemporal observation tables are added in later phases
+(see docs/DATABASE.md). Every table here has a UUID primary key and created/updated timestamps.
+"""
+
+import uuid
+from datetime import date
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from mia.db.base import Base, TimestampMixin
+
+ASSET_STATUSES = ("active", "delisted", "suspended", "unknown")
+IDENTIFIER_TYPES = ("cik", "cusip", "isin", "sedol", "figi", "lei", "provider_symbol")
+LICENSE_STATUSES = (
+    "public_domain",
+    "public_free_with_terms",
+    "api_key_required",
+    "licensed_paid",
+    "unknown",
+)
+INTEGRATION_STATUSES = ("planned", "implemented", "disabled")
+
+
+def _in_list(column: str, values: tuple[str, ...]) -> str:
+    quoted = ", ".join(f"'{v}'" for v in values)
+    return f"{column} IN ({quoted})"
+
+
+class AssetClass(Base, TimestampMixin):
+    __tablename__ = "asset_classes"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
+
+
+class Exchange(Base, TimestampMixin):
+    __tablename__ = "exchanges"
+    __table_args__ = (CheckConstraint("char_length(mic) = 4", name="mic_length"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    mic: Mapped[str] = mapped_column(String(4), unique=True, comment="ISO 10383 MIC code")
+    name: Mapped[str] = mapped_column(String(255))
+    country_code: Mapped[str | None] = mapped_column(String(2))
+    timezone: Mapped[str | None] = mapped_column(String(64))
+
+
+class Asset(Base, TimestampMixin):
+    __tablename__ = "assets"
+    __table_args__ = (
+        CheckConstraint(_in_list("status", ASSET_STATUSES), name="status"),
+        CheckConstraint(
+            "delisted_on IS NULL OR listed_on IS NULL OR delisted_on >= listed_on",
+            name="listing_order",
+        ),
+        UniqueConstraint(
+            "asset_class_id",
+            "exchange_id",
+            "symbol",
+            "listed_on",
+            name="uq_assets_listing",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    asset_class_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("asset_classes.id", ondelete="RESTRICT"), index=True
+    )
+    exchange_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("exchanges.id", ondelete="RESTRICT"), index=True
+    )
+    symbol: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    currency: Mapped[str | None] = mapped_column(String(3), comment="ISO 4217")
+    status: Mapped[str] = mapped_column(String(16), default="unknown", server_default="unknown")
+    listed_on: Mapped[date | None] = mapped_column(Date)
+    delisted_on: Mapped[date | None] = mapped_column(Date)
+
+    asset_class: Mapped[AssetClass] = relationship()
+    exchange: Mapped[Exchange | None] = relationship()
+    identifiers: Mapped[list["AssetIdentifier"]] = relationship(back_populates="asset")
+
+
+class DataSourceRegistry(Base, TimestampMixin):
+    __tablename__ = "data_source_registry"
+    __table_args__ = (
+        CheckConstraint(_in_list("license_status", LICENSE_STATUSES), name="license_status"),
+        CheckConstraint(
+            _in_list("integration_status", INTEGRATION_STATUSES), name="integration_status"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(255))
+    base_url: Mapped[str | None] = mapped_column(String(512))
+    license_status: Mapped[str] = mapped_column(String(32))
+    license_notes: Mapped[str | None] = mapped_column(Text)
+    rate_limit_notes: Mapped[str | None] = mapped_column(Text)
+    integration_status: Mapped[str] = mapped_column(
+        String(16), default="planned", server_default="planned"
+    )
+
+
+class AssetIdentifier(Base, TimestampMixin):
+    __tablename__ = "asset_identifiers"
+    __table_args__ = (
+        CheckConstraint(_in_list("id_type", IDENTIFIER_TYPES), name="id_type"),
+        CheckConstraint(
+            "valid_to IS NULL OR valid_from IS NULL OR valid_to >= valid_from",
+            name="validity_order",
+        ),
+        UniqueConstraint(
+            "id_type", "id_value", "asset_id", "valid_from", name="uq_asset_identifiers_identifier"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("assets.id", ondelete="RESTRICT"), index=True
+    )
+    id_type: Mapped[str] = mapped_column(String(32))
+    id_value: Mapped[str] = mapped_column(String(128), index=True)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("data_source_registry.id", ondelete="RESTRICT")
+    )
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+
+    asset: Mapped[Asset] = relationship(back_populates="identifiers")
