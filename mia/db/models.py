@@ -1,7 +1,8 @@
-"""Phase 1 relational schema: reference data only.
+"""Relational schema: reference data (Phase 1), ingestion (Phase 2) and market data (Phase 3).
 
-Market prices, fundamentals, news, and bitemporal observation tables are added in later phases
-(see docs/DATABASE.md). Every table here has a UUID primary key and created/updated timestamps.
+Fundamentals, news, and bitemporal observation tables are added in later phases
+(see docs/DATABASE.md). Every table here has a UUID primary key and created/updated timestamps,
+except the append-only ingestion and market-data tables, which record their own timestamps.
 """
 
 import uuid
@@ -132,7 +133,12 @@ class AssetIdentifier(Base, TimestampMixin):
             name="validity_order",
         ),
         UniqueConstraint(
-            "id_type", "id_value", "asset_id", "valid_from", name="uq_asset_identifiers_identifier"
+            "id_type",
+            "id_value",
+            "asset_id",
+            "valid_from",
+            name="uq_asset_identifiers_identifier",
+            postgresql_nulls_not_distinct=True,
         ),
     )
 
@@ -279,3 +285,142 @@ class DataQualityCheck(Base):
     checked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: market data. Prices are stored raw; adjusted series are derived from corporate actions
+# at read time (mia/market/adjust.py), so a corrected action changes adjusted history without
+# touching stored prices. Every row carries source, run and first_available for point-in-time use.
+# ---------------------------------------------------------------------------
+
+PRICE_ADJUSTMENTS = ("raw", "vendor_adjusted")
+CORPORATE_ACTION_TYPES = ("split", "cash_dividend", "symbol_change", "delisting", "merger")
+
+
+class MarketPrice(Base):
+    __tablename__ = "market_prices"
+    __table_args__ = (
+        UniqueConstraint(
+            "asset_id",
+            "price_date",
+            "adjustment",
+            "source_code",
+            "first_available",
+            name="uq_market_prices_version",
+        ),
+        CheckConstraint(_in_list("adjustment", PRICE_ADJUSTMENTS), name="adjustment"),
+        CheckConstraint("open > 0 AND high > 0 AND low > 0 AND close > 0", name="positive"),
+        CheckConstraint("low <= high", name="range_order"),
+        CheckConstraint(
+            "open BETWEEN low AND high AND close BETWEEN low AND high", name="ohlc_bounds"
+        ),
+        CheckConstraint("volume IS NULL OR volume >= 0", name="volume_non_negative"),
+        Index("ix_market_prices_asset_date", "asset_id", "price_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    price_date: Mapped[date] = mapped_column(Date)
+    adjustment: Mapped[str] = mapped_column(String(16), default="raw", server_default="raw")
+    open: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    high: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    low: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    close: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(28, 4))
+    vwap: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    trade_count: Mapped[int | None] = mapped_column(Integer)
+    source_code: Mapped[str] = mapped_column(String(64))
+    first_available: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT")
+    )
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CorporateAction(Base):
+    """Split, cash dividend, or an identity event (symbol change, merger, delisting).
+
+    ``ratio`` is new shares per old share for a split (4 for a 4-for-1 split, 0.1 for a 1-for-10
+    reverse split). ``cash_amount`` is the gross dividend per share in ``currency``.
+    ``first_available`` is when we learned of the action, so as-of adjustments are point-in-time.
+    """
+
+    __tablename__ = "corporate_actions"
+    __table_args__ = (
+        UniqueConstraint(
+            "asset_id", "action_type", "ex_date", "source_code", name="uq_corporate_actions_event"
+        ),
+        CheckConstraint(_in_list("action_type", CORPORATE_ACTION_TYPES), name="action_type"),
+        CheckConstraint(
+            "(action_type = 'split' AND ratio IS NOT NULL AND ratio > 0 AND cash_amount IS NULL)"
+            " OR (action_type = 'cash_dividend' AND cash_amount IS NOT NULL AND cash_amount >= 0"
+            " AND ratio IS NULL)"
+            " OR action_type IN ('symbol_change', 'delisting', 'merger')",
+            name="payload_matches_type",
+        ),
+        Index("ix_corporate_actions_asset_ex", "asset_id", "ex_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    action_type: Mapped[str] = mapped_column(String(24))
+    ex_date: Mapped[date] = mapped_column(Date)
+    record_date: Mapped[date | None] = mapped_column(Date)
+    pay_date: Mapped[date | None] = mapped_column(Date)
+    ratio: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    cash_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    source_code: Mapped[str] = mapped_column(String(64))
+    first_available: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT")
+    )
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class IndexMembership(Base):
+    """A member is in an index on every day from ``member_from`` to ``member_to`` inclusive.
+    ``member_to`` is NULL while the membership is open."""
+
+    __tablename__ = "index_memberships"
+    __table_args__ = (
+        UniqueConstraint(
+            "index_asset_id",
+            "member_asset_id",
+            "member_from",
+            "source_code",
+            name="uq_index_memberships_interval",
+        ),
+        CheckConstraint("member_to IS NULL OR member_to >= member_from", name="interval_order"),
+        CheckConstraint("index_asset_id <> member_asset_id", name="not_self"),
+        Index("ix_index_memberships_index", "index_asset_id", "member_from"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    index_asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    member_asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    member_from: Mapped[date] = mapped_column(Date)
+    member_to: Mapped[date | None] = mapped_column(Date)
+    source_code: Mapped[str] = mapped_column(String(64))
+    first_available: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT")
+    )
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FeatureDefinition(Base, TimestampMixin):
+    """Registry of computed features. A feature's values are immutable per (code, version)."""
+
+    __tablename__ = "feature_definitions"
+    __table_args__ = (
+        UniqueConstraint("code", "version", name="uq_feature_definitions_version"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    code: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer)
+    family: Mapped[str] = mapped_column(String(32))
+    description: Mapped[str] = mapped_column(Text)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")

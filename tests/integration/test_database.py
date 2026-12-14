@@ -80,8 +80,8 @@ def test_asset_unique_constraint_treats_null_exchange_as_equal(migrated):
         with engine.begin() as conn:
             class_id = conn.execute(
                 text(
-                    "INSERT INTO asset_classes (code, name) "
-                    "VALUES ('equity', 'Equity') RETURNING id"
+                    "INSERT INTO asset_classes (code, name) VALUES ('equity', 'Equity') "
+                    "ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id"
                 )
             ).scalar_one()
             insert = text(
