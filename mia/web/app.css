@@ -69,6 +69,8 @@ p { margin: 0; }
 .status { color: var(--muted); font-size: 12px; }
 .topbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .scope { color: var(--muted); font-size: 12px; max-width: 520px; }
+.key-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.key-form input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--panel); color: inherit; }
 
 .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: calc(100vh - 56px); }
 .nav { border-right: 1px solid var(--line); padding: 12px 10px; background: var(--panel); overflow-y: auto; max-height: calc(100vh - 56px); position: sticky; top: 56px; }

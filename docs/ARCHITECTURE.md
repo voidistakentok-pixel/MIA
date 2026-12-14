@@ -15,12 +15,12 @@ evidence-backed reporting. It never places orders and never executes trades. Cry
 
 | Layer | Purpose | Status |
 |---|---|---|
-| A. Data acquisition | Provider adapters (one per source), rate limits, retries | Not started (Phase 2) |
-| B. Data processing | Normalisation, validation, timestamping, quality checks | Parquet lake write/read path exists (Phase 1). Quality checks not started (Phase 2) |
-| C. Historical knowledge | Prices, fundamentals, macro, events, news, relationships | Reference and identifier tables exist (Phase 1). Observation tables not started |
-| D. Quantitative research | Indicators, pattern discovery, regimes, event studies, forecasts | Not started (Phases 3, 4, 7) |
-| E. AI intelligence | Agents that cite stored records and validate each other | Not started (Phase 8) |
-| F. User interface | React + TypeScript dashboard with explainable outputs | Not started (Phase 10) |
+| A. Data acquisition | Provider adapters (one per source), rate limits, retries | Implemented: 10 public adapters and 3 user-CSV adapters (Phases 2 to 6) |
+| B. Data processing | Normalisation, validation, timestamping, quality checks | Implemented: Parquet lake, bitemporal writer, quality monitor (Phases 1 to 2) |
+| C. Historical knowledge | Prices, fundamentals, macro, events, news, relationships | Implemented for prices (3), fundamentals and macro (5), events (6). No news archive; no equity prices loaded (K9) |
+| D. Quantitative research | Indicators, pattern discovery, regimes, event studies, forecasts | Implemented: research (4), forecasting (7), autonomous hypotheses (9). Technical analysis and event studies blocked (K9) |
+| E. AI intelligence | Agents that cite stored records and validate each other | Implemented (8), deterministic without an LLM key (K13) |
+| F. User interface | Read-only dashboard with explainable outputs | Implemented as vanilla JS with a strict CSP (10). Deviates from the directive's React and TypeScript list (section 3) |
 
 ## 3. Technology decisions
 
@@ -39,7 +39,13 @@ evidence-backed reporting. It never places orders and never executes trades. Cry
 
 Rejected for now: MongoDB Atlas (a `find_service` suggestion for PostgreSQL+pgvector; the directive mandates
 PostgreSQL, so it was not evaluated further). No vector store is added until Phase 6, when pgvector is needed.
-Redis, Prometheus, Grafana, MLflow and OpenTelemetry are deferred until a phase needs them.
+Redis, Prometheus, Grafana, MLflow and OpenTelemetry are deferred until a phase needs them. Background tasks,
+scheduled ingestion and object storage are not built either. Ingestion runs from the CLI.
+
+**Frontend deviation.** The directive lists React, TypeScript, Vite or Next.js, Plotly and WebSockets. Phase 10 uses
+vanilla JavaScript with `textContent` rendering, a strict CSP (`script-src 'self'`), and polling instead of WebSockets.
+The reason is to avoid a build step and keep the dashboard small and auditable. The operator should confirm this choice
+or ask for a migration. No React code exists.
 Kubernetes and cloud services are deferred to Phase 11.
 
 Layout note: the directive's `apps/` and `services/` tree is replaced by a single `mia/` package.
@@ -74,8 +80,8 @@ market-intelligence-ai/
 
 - **Raw data is never overwritten.** The lake writes `part-<sha256[:16]>.parquet` files. An identical rewrite is a
   no-op. Changed content adds a new file, and the previous file remains.
-- **Bitemporal history** (directive section 7) is required for economic and fundamental data. The Phase 1 schema
-  does not yet hold observation tables, so no bitemporal logic is implemented. It is the first task in Phase 2.
+- **Bitemporal history** (directive section 7) is implemented for economic, market, fundamental and event data.
+  `first_available = max(source publication time, ingested_at)`. Versions are immutable (`mia/bitemporal.py`).
 - **Provenance**: every table that stores external data will carry a `source_id` to `data_source_registry`.
 - **Identifiers**: assets use UUID primary keys. External identifiers (ticker, CIK, CUSIP, ISIN, FIGI, LEI,
   FRED series ID) live in `asset_identifiers`, each with a validity window.
@@ -86,18 +92,18 @@ market-intelligence-ai/
 
 | Phase | Deliverable | State |
 |---|---|---|
-| 0 | Architecture, repo map, dependency list, task board, technical decisions | Done (this document set) |
+| 0 | Architecture, repo map, dependency list, task board, technical decisions | Done |
 | 1 | Python project, PostgreSQL, DuckDB, Parquet lake, FastAPI, Compose file, logging, config, migrations, tests | Done locally. Compose not run (no Docker) |
-| 2 | Provider framework, SEC, FRED/ALFRED, Treasury, CFTC, first market-price provider, quality monitor | Done (FRED and Alpaca keyed, not run) |
+| 2 | Provider framework, SEC, FRED/ALFRED, Treasury, CFTC, BLS, quality monitor | Done. FRED and Alpaca adapters are keyed and not run (K5) |
 | 3 | OHLCV storage, corporate actions, identifiers, index membership, delisted support, historical explorer API | Done (no equity price data loaded yet, K9) |
 | 4 | Technical analysis, statistics, pattern discovery, regimes, cross-asset, event studies | Done. Equity-dependent parts blocked (K9) |
-| 5 | Financial statements, company fundamentals, macro intelligence | |
-| 6 | News and event intelligence, pgvector retrieval | |
-| 7 | Baseline models, registry, walk-forward evaluation, uncertainty | |
-| 8 | Agent framework, orchestrator, validation, research memory | |
-| 9 | Hypothesis generation, experiments, multiple-testing correction, archive | |
-| 10 | Full 20-section dashboard | |
-| 11 | More data, asset classes, providers, intraday analytics, cloud options | |
+| 5 | Financial statements, company fundamentals, macro intelligence | Done (`2236aea`) |
+| 6 | News and event intelligence, pgvector retrieval | Events done (`85e47e5`, `64a3f2f`). News archive and pgvector not built |
+| 7 | Baseline models, registry, walk-forward evaluation, uncertainty | Done (`ebc88e7`) |
+| 8 | Agent framework, orchestrator, validation, research memory | Done (`73e6c10`) |
+| 9 | Hypothesis generation, experiments, multiple-testing correction, archive | Done (`a089647`). Controlled check reported, not gating (K12) |
+| 10 | Full 20-section dashboard | Done (`507336e`) |
+| 11 | Security perimeter, intraday analytics, backup, dependency audit, Dockerfile. More data and asset classes are blocked (K5, K8) | Done. Dockerfile not built (K1) |
 
 ## 7. Critical technical concerns
 

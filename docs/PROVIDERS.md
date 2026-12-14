@@ -1,23 +1,35 @@
 # Data providers
 
-Each provider has its own adapter (Phase 2 onward) and a row in `data_source_registry`. No provider has been
-called yet. Nothing here is a confirmed licence. Every "verify" item must be checked against the provider's
-current terms before integration. No subscription has been purchased, and none is assumed.
+Each provider has an adapter in `mia/ingestion/sources/` and a row in `data_source_registry`. `_sync_registry`
+in `mia/cli.py` writes the rows from the adapters. Nothing here is a confirmed licence.
+Every "verify" item must be checked against the provider's current terms before commercial use.
+No subscription has been purchased, and none is assumed.
 
-Integration rule: a provider is marked `implemented` only after its adapter passes tests on recorded fixtures.
-Providers without credentials are added as `planned` and documented here. Credentials go in `.env.example`,
-never into code.
+Status meanings:
+- `implemented`: the adapter exists and passes tests on recorded fixtures.
+- **Run live** means `ingestion_runs` holds a succeeded live run for the source (checked at the time of writing).
+- **Not run live** means no live run is recorded. The reason is in the row: a missing credential, or no data loaded yet.
 
-| # | Provider | Used for | Docs | Credentials | Licence / redistribution | Status |
+Credentials go in `.env.example`, never into code. Public sources need no key.
+
+| # | Provider (registry code) | Used for | Docs | Credentials | Licence / redistribution | Status |
 |---|---|---|---|---|---|---|
-| 1 | SEC EDGAR | Filings, company facts, financial statements, CIK mapping | https://www.sec.gov/edgar/sec-api-documentation | None. Requires a descriptive User-Agent (contact email) | US government work. Fair-access rate limit (≈10 req/s, verify). Verify terms | planned (Phase 2) |
-| 2 | FRED | US and some international macro series | https://fred.stlouisfed.org/docs/api/fred/ | `MIA_FRED_API_KEY` (free account, not provided) | Series-level rights vary. Verify per series | planned (Phase 2) |
-| 3 | ALFRED | Vintage (revised) macro observations, point-in-time history | https://fred.stlouisfed.org/docs/api/fred/ (ALFRED endpoints) | Same as FRED | Same as FRED. Verify | planned (Phase 2) |
-| 4 | Alpaca | US equity and ETF bars and quotes (market data only, no order endpoints used) | https://docs.alpaca.markets/ | `MIA_ALPACA_KEY_ID`, `MIA_ALPACA_SECRET_KEY` (not provided) | Free tier has limited history and feed coverage. Verify depth from 2000 and redistribution | planned (Phase 2) |
-| 5 | Nasdaq Data Link | Premium and free datasets (futures, some equity history) | https://data.nasdaq.com/ | `MIA_NASDAQ_DATA_LINK_API_KEY` (not provided) | Per dataset. Many are paid. Verify | planned (Phase 2) |
-| 6 | CFTC | Commitments of Traders reports (positioning) | https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm | None | US government work. Verify report-format changes | planned (Phase 2) |
-| 7 | US Treasury Fiscal Data | Treasury yields, debt, interest rates, auction data | https://fiscaldata.treasury.gov/ | None | US government work. Verify API limits | planned (Phase 2) |
-| 8 | OCC | Options volume, open interest and listed-contract data | https://www.theocc.com/ | To verify. Free public statistics only, no API assumed | Verify whether any bulk data is redistributable | planned (Phase 3) |
+| 1 | SEC EDGAR XBRL (`SEC`) | Company facts, curated us-gaap concepts | https://www.sec.gov/edgar/sec-api-documentation | None. Requires a descriptive User-Agent | US government work. Fair-access rate limit (about 10 req/s, verify) | implemented. Run live |
+| 2 | SEC EDGAR 8-K (`SEC_8K`) | Current reports and earnings-date estimates | same as above | None. User-Agent required | As above | implemented. Not run live (no 8-K events stored yet) |
+| 3 | FRED (`FRED`) | US and some international macro series, with ALFRED vintages | https://fred.stlouisfed.org/docs/api/fred/ | `MIA_FRED_API_KEY` (free account, not provided) | Series-level rights vary. Verify per series | implemented. Not run (K5) |
+| 4 | FRED public CSV (`FRED_CSV`) | Market-level series without a key | https://fred.stlouisfed.org/ | None | As above. Publication lag is assumed, not published | implemented. Run live |
+| 5 | Alpaca (`ALPACA`) | US equity daily bars, IEX feed, raw prices. Market data only, no order endpoints | https://docs.alpaca.markets/ | `MIA_ALPACA_KEY_ID`, `MIA_ALPACA_SECRET_KEY` (not provided) | Free tier has limited history and feed coverage. Verify depth and redistribution | implemented. Not run (K5, K9) |
+| 6 | CFTC TFF (`CFTC`) | Traders in Financial Futures positioning (futures only) | https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm | None | US government work. Yearly files `fut_fin_txt_YYYY.zip` | implemented. Run live |
+| 7 | US Treasury Fiscal Data (`UST`) | Daily par yield curve rates | https://home.treasury.gov/ | None | US government work. Verify API limits | implemented. Run live |
+| 8 | BLS Public Data API v2 (`BLS`) | Official statistical series | https://www.bls.gov/developers/ | Optional registration key | US government work. Verify API limits | implemented. Run live |
+| 9 | Federal Reserve FOMC calendar (`FED_FOMC`) | Meeting dates | https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm | None | US government work | implemented. Run live |
+| 10 | Federal Reserve press releases (`FED_PRESS`) | Yearly announcement list, used for event timestamps | https://www.federalreserve.gov/newsevents/pressreleases.htm | None | US government work | implemented. Run live |
+| 11 | User CSV: prices, corporate actions, index membership (`MANUAL_PRICES`, `MANUAL_ACTIONS`, `MANUAL_MEMBERSHIP`) | Operator-supplied data | n/a | None | Depends on the source the operator uses (`unknown` in the registry) | implemented. Not run (no CSV supplied) |
+| 12 | Nasdaq Data Link | Premium and free datasets | https://data.nasdaq.com/ | `MIA_NASDAQ_DATA_LINK_API_KEY` (not provided) | Per dataset. Many are paid. Verify | **not integrated**. No adapter or registry row |
+| 13 | OCC | Options volume, open interest | https://www.theocc.com/ | To verify. No API assumed | Verify whether any bulk data is redistributable | **not integrated**. No adapter or registry row |
+
+The registry holds 13 codes. Rows 1 to 11 above cover all of them (row 11 covers the three `MANUAL_*` codes).
+Rows 12 and 13 are not in the registry. Ingestion calls only the registered sources.
 
 ## Investigation list (not integrated; evaluation required)
 

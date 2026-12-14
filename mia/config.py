@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     alpaca_key_id: SecretStr | None = None
     alpaca_secret_key: SecretStr | None = None
     nasdaq_data_link_api_key: SecretStr | None = None
+
+    # API perimeter. When api_key is set, every /api/* request must send it in X-API-Key.
+    # Required in production. Rate limits are per client IP and per process; 0 disables a limit.
+    api_key: SecretStr | None = None
+    rate_limit_per_minute: int = Field(default=120, ge=0)
+    ask_rate_limit_per_minute: int = Field(default=6, ge=0)
 
 
 @lru_cache

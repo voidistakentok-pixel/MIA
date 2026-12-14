@@ -45,14 +45,53 @@
     return parts.length ? `?${parts.join('&')}` : '';
   };
 
+  /* The API key (when the deployment requires one) lives in sessionStorage for this tab only. */
+  const KEY_STORE = 'mia_api_key';
+  M.apiKey = function apiKey() {
+    try {
+      return sessionStorage.getItem(KEY_STORE) || '';
+    } catch (e) {
+      return '';
+    }
+  };
+
+  M.askForKey = function askForKey() {
+    const slot = document.getElementById('auth-slot');
+    if (!slot || slot.childElementCount) return;
+    const input = M.h('input', { type: 'password', name: 'api-key', autocomplete: 'off', required: true, 'aria-label': 'API key' });
+    const form = M.h(
+      'form',
+      {
+        class: 'key-form',
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          try {
+            sessionStorage.setItem(KEY_STORE, input.value.trim());
+          } catch (e) {
+            /* storage unavailable: the reload below will ask again */
+          }
+          window.location.reload();
+        },
+      },
+      M.h('span', { class: 'muted' }, 'This deployment requires an API key.'),
+      input,
+      M.h('button', { class: 'btn', type: 'submit' }, 'Use key')
+    );
+    slot.replaceChildren(form);
+    input.focus();
+  };
+
   M.api = async function api(path, opts) {
     const o = opts || {};
     const init = { method: o.method || 'GET', headers: { Accept: 'application/json' } };
+    const key = M.apiKey();
+    if (key) init.headers['X-API-Key'] = key;
     if (o.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(o.body);
     }
     const res = await fetch(path, init);
+    if (res.status === 401) M.askForKey();
     const text = await res.text();
     let data = null;
     try {

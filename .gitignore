@@ -7,3 +7,6 @@ __pycache__/
 # Local data lake contents are large and reproducible; keep only the directory marker.
 data/*
 !data/.gitkeep
+
+# Database dumps and their checksums (research data; never commit).
+backups/

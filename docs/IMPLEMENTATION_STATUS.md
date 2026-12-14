@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: Phase 4 complete (research laboratory). Phase 3 historical market engine and explorer API before it. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
+Last updated: Phase 11 (security perimeter, intraday analytics, backup, dependency audit, Docker files). Phases 5 to 10 are committed. Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
 
 ## Task board
 
@@ -40,7 +40,39 @@ Last updated: Phase 4 complete (research laboratory). Phase 3 historical market 
 | P4-4 | Regimes: stress Gaussian HMM (retrospective), macro rules (Sahm, inflation bands) | 4 | Done | `mia/research/regimes.py` |
 | P4-5 | Technical analysis and event study | 4 | Written, **blocked** (no price data) | `mia/research/technical.py`, `event_study.py` |
 | P4-6 | Research runner, run records, CLI `mia research run|list`, API | 4 | Done | `mia/research/runner.py`, `mia/cli.py`, `mia/api/research.py` |
-| P5+ | Phases 5-11 | 5-11 | Not started | see `docs/ARCHITECTURE.md` section 6 |
+| P5-1 | Fundamentals, valuation, macro overview, yield curve, revisions, API | 5 | Done (commit `2236aea`) | `mia/fundamentals/`, `mia/api/` |
+| P6-1 | Market events: Fed press releases, FOMC calendar, SEC 8-K, next-earnings estimate; bitemporal event store | 6 | Done (`85e47e5`) | `mia/events/`, `mia/ingestion/sources/` |
+| P6-2 | Event intelligence: classification, entity resolution, graph, macro event study | 6 | Done (`64a3f2f`) | `mia/events/` |
+| P6-3 | pgvector retrieval | 6 | Not built. Not needed by any implemented feature | none |
+| P7-1 | Forecasting lab: purged walk-forward, benchmark-relative gates, HLN Diebold-Mariano with BH, inverse-MSE ensemble with conformal intervals, bitemporal forecast store, API and CLI | 7 | Done (`ebc88e7`) | `mia/forecasting/`, migration `0007` |
+| P8-1 | Agent roster, evidence-bound orchestration, validation, research memory, API | 8 | Done (`73e6c10`) | `mia/agents/`, migration `0008` |
+| P9-1 | Autonomous hypothesis loop: candidate generation, in-sample selection, holdout validation, monitoring | 9 | Done (`a089647`) | `mia/research/autonomous/`, migration `0009` |
+| P10-1 | Read-only dashboard: vanilla JS SPA, text-only rendering, strict CSP, 20 sections | 10 | Done (`507336e`) | `mia/web/`, `mia/api/dashboard.py` |
+| P11-1 | API key, per-IP rate limits, audit log, security headers on `/api/*` | 11 | Done, uncommitted at time of writing | `mia/api/security.py`, `mia/config.py`, `mia/api/app.py` |
+| P11-2 | Intraday analytics (realized variance, bipower, jump share, time-of-day profile), synthetic bars only | 11 | Done, uncommitted | `mia/research/intraday.py` |
+| P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done, uncommitted | `scripts/backup_db.sh` |
+| P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done, uncommitted | `scripts/audit_dependencies.sh` |
+| P11-5 | Dockerfile and `.dockerignore` | 11 | Written, **not built** (no Docker) | `Dockerfile`, `.dockerignore` |
+| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Blocked on credentials and licences (K5, K8) | see `docs/PROVIDERS.md` |
+
+## Phases 5 to 11 result
+
+All 13 registry sources are `implemented`: 10 public and 3 user-supplied CSV. FRED with an API key and Alpaca have adapter tests on recorded fixtures but have not run live (K5). No equity or index data exists in the database (K9). The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
+
+Autonomous run `073a7ab4-b585-4839-aeb1-d50d8065fd2b` produced 4 Validated hypotheses. The holdout test is uncontrolled. Each Validated result also has a controlled holdout, which is the partial correlation after removing the daily VIX change. The control is reported, not gating, by design (`mia/research/autonomous/engine.py`).
+
+| Hypothesis | Holdout r (n) | Controlled holdout r (n) | Reading |
+|---|---|---|---|
+| FRED.DCOILWTICO~FRED.DTWEXBGS@1 | -0.043 (2,832) | -0.027 (2,832), about p = 0.16 | Does not survive the VIX control. Treat as unconfirmed (K12) |
+| FRED.DTWEXBGS~FRED.DCOILWTICO@0 | -0.106 (2,832) | -0.083 (2,832) | Holds after control; still an association |
+| FRED.VIXCLS~FRED.DTWEXBGS@0 | 0.183 (2,840) | not shown in this table | Association only |
+| FRED.VIXCLS~FRED.DTWEXBGS@1 | 0.125 (2,840) | not shown in this table | Association only |
+
+The engine remains Validated on the uncontrolled test, so the status says more than the controlled check supports. Changing the gate is a design decision for the operator, not a code fix made here.
+
+Agents run deterministically without an LLM key. Validation rejects any claim that cites an unknown record key or contains a number absent from its cited evidence. The `/api/*` routes need `X-API-Key` when `MIA_API_KEY` is set. `/health`, `/health/ready` and `/app` stay public.
+
+Intraday analytics are tested on labelled synthetic bars only. They do not feed the research engine, agents or dashboard.
 
 ## Phase 4 result
 
@@ -127,6 +159,10 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K9 | No equity or ETF price history stored (Alpaca keys absent; Stooq, Yahoo excluded, GDELT unusable) | Blocks equity and sector analyses, technical analysis, event studies | Create Alpaca keys (K5), or complete a licence evaluation for a price vendor |
 | K10 | FRED gold series withdrawn (404); no TIPS data ingested | Gold vs real rates blocked | Add a TIPS real-yield source; check a gold source's licence |
 | K11 | FRED HY OAS series begins 2023 | Short window for HY pairs and regimes | Accept the limit, or a longer licensed series |
+| K12 | Validated `FRED.DCOILWTICO~FRED.DTWEXBGS@1` has controlled holdout r = -0.027 (n = 2,832, about p = 0.16) | The oil and USD link does not survive the VIX control. The control is reported, not gating | Operator decides whether controlled holdout should gate Validated. Until then, treat the result as unconfirmed |
+| K13 | No LLM key; agents run deterministically | Agent text is template-based, not model-written | Add a provider key when available |
+| K14 | Rate limits and the audit log are per process | Multiple workers would each allow the full limit | Run one worker, or add a shared limiter in front |
+| K15 | Backup dump is only checksummed, not encrypted | Dumps hold the full database; protect the backup directory | Encrypt backups at rest before any off-machine copy |
 
 ## Dependencies on decisions outside the code
 

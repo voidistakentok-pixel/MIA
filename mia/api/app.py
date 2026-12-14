@@ -24,6 +24,7 @@ from mia.api import (
     macro,
     research,
 )
+from mia.api.security import install_perimeter
 from mia.config import Settings, get_settings
 from mia.db.session import create_engine
 from mia.logging_config import configure_logging
@@ -35,6 +36,8 @@ WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_json)
+    if settings.app_env == "production" and settings.api_key is None:
+        raise RuntimeError("MIA_API_KEY must be set when MIA_APP_ENV=production")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -49,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.info("api stopped")
 
     app = FastAPI(title="Market Intelligence AI", version=__version__, lifespan=lifespan)
+    install_perimeter(app, settings)
     app.include_router(explorer.router)
     app.include_router(research.router)
     app.include_router(macro.router)
