@@ -16,3 +16,6 @@ with e.begin() as c:
     print("deleted economic_observations", obs, "market_prices", px)
     left = c.execute(sa.text("select count(*) from market_prices where price_date>='2026-12-14'")).scalar()
     print("market_prices >= 2026-12-14 remaining", left)
+    print("economic_observations ALPACA >= 2026-12-14 remaining", c.execute(sa.text(
+        "select count(*) from economic_observations o join economic_series s on s.id=o.series_id "
+        "where s.source_code='ALPACA' and o.obs_date>='2026-12-14'")).scalar())
