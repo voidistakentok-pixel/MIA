@@ -5,17 +5,26 @@ Market prices, fundamentals, news, and bitemporal observation tables are added i
 """
 
 import uuid
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
+    Index,
+    Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
     Uuid,
+    func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from mia.db.base import Base, TimestampMixin
@@ -140,3 +149,133 @@ class AssetIdentifier(Base, TimestampMixin):
     valid_to: Mapped[date | None] = mapped_column(Date)
 
     asset: Mapped[Asset] = relationship(back_populates="identifiers")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: ingestion. Observations are bitemporal: see mia/bitemporal.py and docs/DATABASE.md.
+# ---------------------------------------------------------------------------
+
+SERIES_FREQUENCIES = ("D", "W", "M", "Q", "A", "I")
+AVAILABILITY_RULE_NAMES = ("vintage", "next_day", "assumed_lag", "first_seen")
+RUN_MODES = ("live", "replay")
+RUN_STATUSES = ("running", "succeeded", "failed", "skipped")
+CHECK_STATUSES = ("pass", "warn", "fail")
+
+
+class EconomicSeries(Base, TimestampMixin):
+    __tablename__ = "economic_series"
+    __table_args__ = (
+        CheckConstraint(_in_list("frequency", SERIES_FREQUENCIES), name="frequency"),
+        CheckConstraint(_in_list("availability_rule", AVAILABILITY_RULE_NAMES), name="rule"),
+        CheckConstraint("lag_days >= 0", name="lag_non_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    code: Mapped[str] = mapped_column(String(160), unique=True)
+    source_code: Mapped[str] = mapped_column(String(64), index=True)
+    source_series_id: Mapped[str] = mapped_column(String(160))
+    name: Mapped[str] = mapped_column(String(255))
+    unit: Mapped[str] = mapped_column(String(64))
+    frequency: Mapped[str] = mapped_column(String(1))
+    availability_rule: Mapped[str] = mapped_column(String(16))
+    lag_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class IngestionRun(Base, TimestampMixin):
+    __tablename__ = "ingestion_runs"
+    __table_args__ = (
+        CheckConstraint(_in_list("mode", RUN_MODES), name="mode"),
+        CheckConstraint(_in_list("status", RUN_STATUSES), name="status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source_code: Mapped[str] = mapped_column(String(64), index=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    replay_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT")
+    )
+    options: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    payload_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    parsed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    inserted_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    unchanged_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    revision_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    conflict_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    skipped: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+
+class RawPayload(Base, TimestampMixin):
+    __tablename__ = "raw_payloads"
+    __table_args__ = (UniqueConstraint("source_code", "sha256", name="uq_raw_payloads_content"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source_code: Mapped[str] = mapped_column(String(64))
+    sha256: Mapped[str] = mapped_column(String(64))
+    url: Mapped[str] = mapped_column(Text, comment="Request URL with credentials redacted")
+    content_type: Mapped[str] = mapped_column(String(128))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    storage_path: Mapped[str] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class IngestionRunPayload(Base):
+    """Ordered raw payloads used by a run, so the run can be replayed from disk."""
+
+    __tablename__ = "ingestion_run_payloads"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    payload_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("raw_payloads.id", ondelete="RESTRICT"), index=True
+    )
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class EconomicObservation(Base):
+    __tablename__ = "economic_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "series_id", "obs_date", "first_available", name="uq_economic_observations_version"
+        ),
+        Index("ix_economic_observations_series_date", "series_id", "obs_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    series_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("economic_series.id", ondelete="RESTRICT")
+    )
+    obs_date: Mapped[date] = mapped_column(Date)
+    value: Mapped[Decimal] = mapped_column(Numeric(28, 10))
+    first_available: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    vintage: Mapped[date | None] = mapped_column(Date)
+    revision_observed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT")
+    )
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DataQualityCheck(Base):
+    __tablename__ = "data_quality_checks"
+    __table_args__ = (CheckConstraint(_in_list("status", CHECK_STATUSES), name="status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT"), index=True
+    )
+    series_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("economic_series.id", ondelete="RESTRICT")
+    )
+    check_name: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(8))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
