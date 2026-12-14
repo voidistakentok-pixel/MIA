@@ -24,6 +24,7 @@ from mia.db.models import AssetRelationship, MarketRegime
 from mia.research.cross_asset import PAIRS, run_cross_asset
 from mia.research.data import load_economic_panel
 from mia.research.discovery import UNIVERSE, discover
+from mia.research.per_asset import run_per_asset
 from mia.research.regimes import fit_stress_regimes, macro_rule_regimes
 
 STRESS_CODES: tuple[str, ...] = ("FRED.VIXCLS", "FRED.BAMLH0A0HYM2", "FRED.DTWEXBGS")
@@ -77,13 +78,16 @@ def _pair_row(
 ) -> AssetRelationship:
     left, right = pair_codes.get(rec["key"], (None, None))
     pearson = rec.get("pearson") or {}
+    best_lag = rec.get("best_lag")
+    # The column holds only lags where the left series leads (>= 0). A right-leads lag is kept
+    # with its sign in payload["best_lag"].
     return AssetRelationship(
         run_id=run_id,
         relation_kind="pair",
         relation_key=rec["key"],
         left_code=left,
         right_code=right,
-        lag_days=rec.get("best_lag"),
+        lag_days=best_lag if best_lag is not None and best_lag >= 0 else None,
         status=rec["status"],
         verdict=rec.get("verdict"),
         obs_count=rec.get("n"),
@@ -191,11 +195,11 @@ async def run_research(
         s.add_all(relation_rows)
         await s.commit()
 
-    per_asset: dict[str, Any] = (
-        {"status": "blocked", "reason": "no equity or ETF prices stored (market_prices is empty)"}
-        if equity_assets == 0
-        else {"status": "not_run", "reason": "per-asset analyses are not part of the panel run"}
-    )
+    if equity_assets == 0:
+        blocked = {"status": "blocked", "reason": "no equity or ETF prices stored"}
+        per_asset: dict[str, Any] = {"technical": blocked, "event_study": blocked}
+    else:
+        per_asset = await run_per_asset(sessions)
     record: dict[str, Any] = {
         "run_id": str(run_id),
         "started_at": started.isoformat(),
@@ -213,8 +217,8 @@ async def run_research(
             "discovery": discovery,
             "regimes_stress": {"status": "computed", **regimes},
             "regimes_macro": {"status": "computed", **macro},
-            "technical": per_asset,
-            "event_study": per_asset,
+            "technical": per_asset["technical"],
+            "event_study": per_asset["event_study"],
         },
         "rows_persisted": {
             "market_regimes": len(regime_rows),

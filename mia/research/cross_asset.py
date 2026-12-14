@@ -40,6 +40,8 @@ class PairSpec:
     frequency: str  # D | M
     rationale: str
     condition: str | None = "FRED.VIXCLS"
+    right_transform: str | None = None  # defaults to ``transform``
+    weekdays_only: bool = False  # drop weekend rows (for series quoted every calendar day)
 
 
 PAIRS: tuple[PairSpec, ...] = (
@@ -108,6 +110,17 @@ PAIRS: tuple[PairSpec, ...] = (
         "Labour-market consistency check (Okun-type relation).",
         condition=None,
     ),
+    PairSpec(
+        "gold_vs_real_rates",
+        "Gold log return vs 10-year TIPS real yield change",
+        "GOLDAPI.XAU_USD",
+        "FRED.DFII10",
+        "log_diff",
+        "D",
+        "Gold carries no yield, so a rise in real yields raises its opportunity cost.",
+        right_transform="diff",
+        weekdays_only=True,
+    ),
 )
 
 # Each blocked entry: (key, name, required codes, reason). Reasons are checked against the data.
@@ -124,13 +137,6 @@ BLOCKED_TEMPLATES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "Equity returns vs high-yield spread change",
         ("EQUITY_PRICES",),
         "No equity or ETF prices are stored.",
-    ),
-    (
-        "gold_vs_real_rates",
-        "Gold returns vs real yields",
-        ("GOLD_PRICE",),
-        "No gold price is ingested. The FRED gold series is withdrawn (404), so it is not "
-        "used. TIPS real yields are available as FRED.DFII10.",
     ),
     (
         "sector_vs_index",
@@ -200,12 +206,21 @@ def _rolling_corr_summary(x: np.ndarray, y: np.ndarray, window: int) -> dict[str
     }
 
 
+def _leg(panel: pl.DataFrame, code: str, kind: str, weekdays_only: bool) -> pl.DataFrame:
+    series = _series(panel, code)
+    if weekdays_only:
+        series = series.filter(pl.col("date").dt.weekday() <= 5)
+    return transform(series, kind)
+
+
 def analyse_pair(
     spec: PairSpec, panel: pl.DataFrame, *, condition_panel: pl.DataFrame | None = None
 ) -> dict[str, Any]:
     """Compute association statistics for one pair. Returns the record and its raw lag tests."""
-    left = transform(_series(panel, spec.left), spec.transform).rename({"x": "left"})
-    right = transform(_series(panel, spec.right), spec.transform).rename({"x": "right"})
+    left = _leg(panel, spec.left, spec.transform, spec.weekdays_only).rename({"x": "left"})
+    right = _leg(
+        panel, spec.right, spec.right_transform or spec.transform, spec.weekdays_only
+    ).rename({"x": "right"})
     joined = left.join(right, on="date", how="inner").sort("date")
     if condition_panel is not None and spec.condition:
         cond_df = (
@@ -225,6 +240,8 @@ def analyse_pair(
         "left": spec.left,
         "right": spec.right,
         "transform": spec.transform,
+        "right_transform": spec.right_transform or spec.transform,
+        "weekdays_only": spec.weekdays_only,
         "frequency": spec.frequency,
         "rationale": spec.rationale,
         "status": "computed",
@@ -350,10 +367,13 @@ def run_cross_asset(
             continue
         results.append(analyse_pair(spec, economic, condition_panel=economic))
     for key, name, requires, reason in BLOCKED_TEMPLATES:
-        # Equity templates are blocked until stored equity prices exist; the others need inputs
-        # that are not ingested at all.
+        # Equity templates stay listed as blocked even when some prices are stored: the equity
+        # leg is not loaded into this panel yet, so the pair is not computed.
         if "EQUITY_PRICES" in requires and equity_price_assets > 0:
-            continue
+            reason = (
+                f"Equity prices are stored for {equity_price_assets} symbols, but the equity leg "
+                "is not loaded into the cross-asset panel yet. Pending the wider universe (K9)."
+            )
         blocked.append(blocked_record(key, name, reason))
     finalise_tests(results)
     computed = [r["record"] for r in results]

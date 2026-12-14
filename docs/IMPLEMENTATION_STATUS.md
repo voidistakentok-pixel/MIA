@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metrics`). Phases 5 to 11 are committed (Phase 11 is `0544f77`). Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
+Last updated: outstanding-work pass after Phase 12 (GoldAPI gold source, P4-5 technical and event study, gold vs real rates pair, equity blocked-reason fix). Phase 12 added scheduled ingestion, `/ws/live` update notices and `/metrics`. Phases 5 to 11 are committed (Phase 11 is `0544f77`). Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
 
 ## Task board
 
@@ -35,10 +35,10 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P3-5 | Explorer API: listings, prices, actions, features, index members, coverage | 3 | Done | `mia/api/explorer.py`, `mia/market/queries.py` |
 | P3-6 | Alpaca daily bars | 3 | Done (live) | `mia/ingestion/sources/alpaca.py` |
 | P4-1 | Migration `0005`: research tables (runs, relationships, regimes) | 4 | Done | `database/migrations/versions/0005_research_outputs.py`, `mia/db/models.py` |
-| P4-2 | Cross-asset association tests: Pearson, Spearman, partial correlation, mutual information, lead-lag, rolling correlation, HAC OLS | 4 | Done (4 of 11 blocked: no equity or TIPS data) | `mia/research/cross_asset.py`, `stats.py` |
+| P4-2 | Cross-asset association tests: Pearson, Spearman, partial correlation, mutual information, lead-lag, rolling correlation, HAC OLS | 4 | Done (8 computed, 3 equity pairs blocked pending K9) | `mia/research/cross_asset.py`, `stats.py` |
 | P4-3 | Pattern discovery: in-sample search, holdout confirmation, BH correction across all tests | 4 | Done | `mia/research/discovery.py`, `multiple_testing.py` |
 | P4-4 | Regimes: stress Gaussian HMM (retrospective), macro rules (Sahm, inflation bands) | 4 | Done | `mia/research/regimes.py` |
-| P4-5 | Technical analysis and event study | 4 | Written, **blocked** (no price data) | `mia/research/technical.py`, `event_study.py` |
+| P4-5 | Technical analysis and event study | 4 | Done (SPY, AAPL, MSFT; 7 usable FOMC events per listing) | `mia/research/per_asset.py`, `technical.py`, `event_study.py` |
 | P4-6 | Research runner, run records, CLI `mia research run|list`, API | 4 | Done | `mia/research/runner.py`, `mia/cli.py`, `mia/api/research.py` |
 | P5-1 | Fundamentals, valuation, macro overview, yield curve, revisions, API | 5 | Done (commit `2236aea`) | `mia/fundamentals/`, `mia/api/` |
 | P6-1 | Market events: Fed press releases, FOMC calendar, SEC 8-K, next-earnings estimate; bitemporal event store | 6 | Done (`85e47e5`) | `mia/events/`, `mia/ingestion/sources/` |
@@ -53,7 +53,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
 | P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done (`0544f77`) | `scripts/audit_dependencies.sh` |
 | P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run as UID 10001 (K1 closed) | `Dockerfile`, `.dockerignore` |
-| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Cloud deployment needs a chosen provider and its credentials (K8) | see `docs/PROVIDERS.md` |
+| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | In progress. GoldAPI added. Render chosen by the user. Deployment steps written under "Dependencies on decisions outside the code"; nothing deployed | see `docs/PROVIDERS.md` |
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
 | P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/src/App.tsx` |
 | P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
@@ -77,7 +77,7 @@ Known limits for Phase 12: one scheduler process per host is assumed. Rate limit
 
 ## Phases 5 to 11 result
 
-All 13 registry sources are `implemented`: 10 public and 3 user-supplied CSV. The keyed FRED adapter and Alpaca have run live. Alpaca holds daily bars for SPY, AAPL and MSFT only. No equity or index data exists in the database (K9). The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
+All 14 registry sources are `implemented`: 11 public or keyed (including GoldAPI) and 3 user-supplied CSV. The keyed FRED adapter, Alpaca and GoldAPI have run live. Alpaca holds daily bars for SPY, AAPL and MSFT only. No equity or index data exists in the database (K9). The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
 
 Autonomous run `073a7ab4-b585-4839-aeb1-d50d8065fd2b` produced 4 Validated hypotheses. The holdout test is uncontrolled. Each Validated result also has a controlled holdout, which is the partial correlation after removing the daily VIX change. The control is reported, not gating, by design (`mia/research/autonomous/engine.py`).
 
@@ -96,15 +96,18 @@ Intraday analytics are tested on labelled synthetic bars only. They do not feed 
 
 ## Phase 4 result
 
-Run `fcd3f57a-f949-4583-bab9-87e179f14021` on the dev database (record: `data/research/<run_id>.json`).
+Run `b8148060-0a2e-44eb-94af-9bca5aec5ffe` on the dev database (record: `data/research/<run_id>.json`). It supersedes `fcd3f57a`, which predates the gold pair, P4-5 and the equity blocked-reason fix.
 
 | Analysis | Status | Result |
 |---|---|---|
-| Cross-asset associations | 7 computed, 4 blocked | Blocked: equity/ETF pairs (3) and gold vs real rates. Computed pairs are listed with n, lag and caveats |
+| Cross-asset associations | 8 computed, 3 blocked | Blocked: the 3 equity pairs, pending the wider equity universe (K9). Gold vs real rates is computed, with a lag caveat (below). Computed pairs are listed with n, lag and caveats |
 | Pattern discovery | Computed | 33 tests on the in-sample period (1990 to 2015-06-30). 7 selected at BH q < 0.05. 5 confirmed on the holdout with the same sign and BH correction |
 | Stress regimes | Computed, retrospective | Gaussian HMM on log VIX, HY OAS and 20-day USD change. BIC chose k = 3 (5,074.7 vs 5,669.7 for k = 2). Full-sample smoothing, so labelled as not tradable |
 | Macro rules | Computed | Sahm trigger (0.5 pp) and inflation bands (1 to 3%), computed from BLS data |
-| Technical analysis, event study | Blocked | No equity or ETF price history |
+| Technical analysis | Computed | Indicators for SPY, AAPL and MSFT (250 bars each, latest 2026-12-11) |
+| Event study | Computed | 49 FOMC events. 7 usable per listing (the bars start 2025-12-15). No significant result: BH q is 0.58 for SPY, 0.98 for AAPL and MSFT |
+
+Gold vs real rates (`GOLDAPI.XAU_USD` vs `FRED.DFII10`, weekdays, 2016 to 2026, n = 2,732): lag 0 gives r = -0.101 (p = 1.2e-7). Lag -1 gives r = -0.255, and that is the strongest lead-lag value. The verdict is `associated_at_other_lag_after_fdr`. Treat the lag -1 value as a likely timestamp artefact until the GoldAPI daily dates are checked against the rate dates. It is not a finding.
 
 The 5 confirmed discoveries are associations, not causal claims: USD vs oil (contemporaneous and lag 1), VIX vs USD (lags 0 and 1), VIX vs oil (lag 0), and oil vs USD (lag 1). The VIX vs USD in-sample r is 0.26 (n = 2,360) and the holdout r is 0.18 (n = 2,840). An independent numpy recomputation matched these values, and two runs gave identical output.
 
@@ -116,9 +119,9 @@ Design rules, enforced in code and tests:
 - Regime output carries a warning when it uses future data.
 - Blocked analyses record their reason. Nothing is filled with placeholder values.
 
-Tests: 98 passed. The research integration tests run against PostgreSQL: empty database records every analysis as blocked, run records are listed and served, and the relationship filter reaches the database.
+Tests: 229 passed, 64 skipped in the default run. Ruff clean. The research integration tests run against PostgreSQL: empty database records every analysis as blocked, run records are listed and served, and the relationship filter reaches the database.
 
-Known limits for Phase 4: no equity or ETF prices, so sector, index and event-study work cannot run yet (K9). The HY OAS series starts in 2023 (FRED), which limits its pairs and the regime window. The HMM is not a real-time signal. Independent review of the research logic was not available, so self-review plus tests and the numpy recomputation are the only checks.
+Known limits for Phase 4: the equity pairs need the wider equity universe, which is blocked by the Alpaca secret (K16, K9). The event study and technical analysis use only SPY, AAPL and MSFT. The HY OAS series starts in 2023 (FRED), which limits its pairs and the regime window. The HMM is not a real-time signal. Independent review of the research logic was not available, so self-review plus tests and the numpy recomputation are the only checks.
 
 ## Phase 3 result
 
@@ -176,17 +179,28 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K6 | Provider licence terms unverified | Redistribution limits unknown | Verify each provider before relying on it commercially |
 | K7 | SEC requests need a real contact address in the User-Agent | Set `MIA_CONTACT_EMAIL` in `.env` (gitignored) | Operator-supplied address |
 | K8 | Licensed data (options, futures, news, intraday, delisted history) not purchased | Coverage gaps, labelled rather than filled | Written evaluation before purchase (see `docs/PROVIDERS.md`) |
-| K9 | Only SPY, AAPL and MSFT daily bars stored; no index, sector ETF or wider equity history (Stooq, Yahoo excluded, GDELT unusable) | Sector analyses and a wider universe are blocked. Technical and event-study runs are not part of the panel run | Extend the Alpaca symbol list, or complete a licence evaluation for a price vendor |
-| K10 | FRED gold series withdrawn (404); no gold price ingested. TIPS real yields are ingested (FRED.DFII10, from 2003) | Gold vs real rates blocked on the gold leg | Choose a licensed gold price source |
+| K9 | Only SPY, AAPL and MSFT daily bars stored; no index, sector ETF or wider equity history (Stooq, Yahoo excluded, GDELT unusable). The 18-symbol universe cannot load until K16 is fixed | Sector and index pairs are blocked. Technical and event-study results cover only these 3 listings | Fix the Alpaca secret (K16), then load the 18-symbol universe. Or complete a licence evaluation for a price vendor |
+| K10 | Gold price now from GoldAPI (`GOLDAPI.XAU_USD`, 2016-01-01 to 2026-12-11). The FRED gold series was withdrawn (404) | Gold vs real rates is computed. The lag -1 result needs a timing check (see Phase 4). GoldAPI licence not yet checked for redistribution | Check the GoldAPI daily timestamps against the rate dates. Verify the GoldAPI licence before any commercial use |
 | K11 | FRED HY OAS series begins 2023 | Short window for HY pairs and regimes | Accept the limit, or a longer licensed series |
 | K12 | Validated `FRED.DCOILWTICO~FRED.DTWEXBGS@1` has controlled holdout r = -0.027 (n = 2,832, about p = 0.16) | The oil and USD link does not survive the VIX control. The control is reported, not gating | Operator decides whether controlled holdout should gate Validated. Until then, treat the result as unconfirmed |
 | K13 | No LLM key; agents run deterministically | Agent text is template-based, not model-written | Add a provider key when available |
 | K14 | Rate limits and the audit log are per process | Multiple workers would each allow the full limit | Run one worker, or add a shared limiter in front |
 | K15 | Backup dump is only checksummed, not encrypted | Dumps hold the full database; protect the backup directory | Encrypt backups at rest before any off-machine copy |
+| K16 | `MIA_ALPACA_KEY_ID` and `MIA_ALPACA_SECRET_KEY` in `.env` hold the same value (prefix `PK`). Both endpoints return HTTP 401 | Equity universe cannot be loaded. The stored SPY, AAPL and MSFT bars are unaffected | You: copy the Alpaca key ID and secret from the Alpaca dashboard (paper or live, as intended) and paste them into `.env` as separate values. Then tell me, and I will load the universe. Rotate the keys, since they were pasted in chat (K5) |
+| K17 | GoldAPI free quota: the first backfill ran twice, so about 90 of 150 monthly requests were used (estimate) | Little quota left this month. More gold backfills must wait for the reset or a plan upgrade | Wait for the monthly reset before backfilling again, or upgrade the GoldAPI plan. The adapter never runs unattended |
 
 ## Dependencies on decisions outside the code
 
-- Provider API keys (FRED, Alpaca, Nasdaq Data Link): the user must create accounts. No keys have been invented.
+- Provider API keys (FRED, Alpaca, GoldAPI, Nasdaq Data Link): the user must create accounts. No keys have been invented. Alpaca needs the corrected secret (K16).
+- Cloud deployment (P11-6), Render. The Dockerfile (P11-5) and the Compose file are the basis. Nothing is deployed yet. Steps:
+  1. Create a Render PostgreSQL instance (https://dashboard.render.com, New, PostgreSQL). Use the internal connection URL, and rewrite its scheme to `postgresql+psycopg://`.
+  2. Create a Web Service from this repository. Runtime: Docker. Dockerfile path: `./Dockerfile`. Health check path: `/health/ready`. Start command: the Dockerfile default (uvicorn on port 8000).
+  3. Set environment variables on the web service: `MIA_APP_ENV=production`, `MIA_DATABASE_URL` (from step 1), `MIA_API_KEY` (generate with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`), `MIA_CONTACT_EMAIL`, and the provider keys. Mark each secret as secret.
+  4. Run `alembic upgrade head` before each release. Use the pre-deploy command if your plan offers it. Otherwise run it once from a Render shell.
+  5. Create a second service, a Background Worker, from the same repository and Dockerfile. Start command: `mia schedule run`. Give it the same environment variables. Run exactly one scheduler instance (K14).
+  6. Persistent disks: `MIA_DATA_DIR` holds raw files and research records. Render disks attach to one service each, so decide where research output should live before attaching a disk.
+  7. Your Render account already lists an unrelated service (`athletesync-web`). Do not change it.
+  8. Run `/health/ready` and one `mia ingest` check after the first deploy.
 - Any paid data vendor purchase requires a written evaluation first (see `docs/PROVIDERS.md`).
 - Docker is needed only for the Compose path. Homebrew PostgreSQL is the working local database.
 
