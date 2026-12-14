@@ -172,6 +172,32 @@ def test_established_claim_on_regime_output_is_downgraded_to_non_fact():
     assert "not a fact" in result.reasons[0]
 
 
+def test_independent_validation_states_gate_status_without_template_leaks():
+    """Regression: gate notes were built from a string missing its f-prefix, so the raw
+    '{item.key}' template reached the claim text."""
+    from mia.agents.roster import IndependentValidation
+
+    forecast = make_item(
+        "forecast_evaluation",
+        "oil_rvol_5d:ewma",
+        source="test",
+        summary="oil model skill 0.02",
+        values={"status": "failed", "is_benchmark": False, "skill": 0.02},
+    )
+    store = _store(forecast)
+    agent = IndependentValidation()
+    view = EvidenceView(agent.spec.data_access, store, 60)
+    output = agent.analyse(view)
+
+    gate_claims = [c for c in output.claims if "Independent gate check" in c.text]
+    assert gate_claims, "the failed forecast must produce a gate claim"
+    text = gate_claims[0].text
+    assert "{" not in text and "}" not in text
+    assert forecast.key in text
+    assert "does not pass" in text
+    assert "failed" in text
+
+
 def test_validate_claims_returns_one_review_per_claim():
     reviews = validate_claims(
         [_claim(), _claim(text="SPY fell by 1.20 today.", direction="down")],

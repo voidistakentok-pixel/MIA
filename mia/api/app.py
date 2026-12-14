@@ -8,16 +8,28 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from mia import __version__
-from mia.api import agents, autonomous, companies, events, explorer, forecasting, macro, research
+from mia.api import (
+    agents,
+    autonomous,
+    companies,
+    dashboard,
+    events,
+    explorer,
+    forecasting,
+    macro,
+    research,
+)
 from mia.config import Settings, get_settings
 from mia.db.session import create_engine
 from mia.logging_config import configure_logging
 
 logger = logging.getLogger("mia.api")
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -45,6 +57,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(forecasting.router)
     app.include_router(agents.router)
     app.include_router(autonomous.router)
+    app.include_router(dashboard.router)
+    app.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="dashboard")
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        """The dashboard is the front page."""
+        return RedirectResponse(url="/app/")
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:

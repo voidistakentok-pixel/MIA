@@ -563,7 +563,7 @@ class IndependentValidation(Agent):
                 view,
                 out,
                 text=f"Independent gate check: {item.key} {verdict}; status "
-                "{item.values['status']}.",
+                f"{item.values['status']}.",
                 subject=f"gate {item.key}"[:96],
                 keys=[item.key],
                 confidence="established" if passed else "exploratory",
