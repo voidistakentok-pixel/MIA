@@ -43,6 +43,12 @@ DEFAULT_SERIES: dict[str, tuple[str, str, str, str]] = {
     "DGS10": ("DGS10", "Market yield on U.S. Treasury, 10-year, constant maturity", "percent", "D"),
     "DFF": ("DFF", "Effective federal funds rate", "percent", "D"),
     "T10YIE": ("T10YIE", "10-year breakeven inflation rate", "percent", "D"),
+    "DFII10": (
+        "DFII10",
+        "Market yield on U.S. Treasury, 10-year TIPS (real yield)",
+        "percent",
+        "D",
+    ),
     "CPIAUCSL": (
         "CPIAUCSL",
         "Consumer price index, all items, seasonally adjusted",

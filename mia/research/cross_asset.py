@@ -128,9 +128,9 @@ BLOCKED_TEMPLATES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
         "gold_vs_real_rates",
         "Gold returns vs real yields",
-        ("GOLD_PRICE", "TIPS_REAL_YIELD"),
-        "Neither a gold price nor TIPS real yields are ingested. The FRED gold series is "
-        "withdrawn (404), so it is not used.",
+        ("GOLD_PRICE",),
+        "No gold price is ingested. The FRED gold series is withdrawn (404), so it is not "
+        "used. TIPS real yields are available as FRED.DFII10.",
     ),
     (
         "sector_vs_index",

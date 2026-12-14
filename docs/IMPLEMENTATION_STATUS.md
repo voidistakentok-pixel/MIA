@@ -177,7 +177,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K7 | SEC requests need a real contact address in the User-Agent | Set `MIA_CONTACT_EMAIL` in `.env` (gitignored) | Operator-supplied address |
 | K8 | Licensed data (options, futures, news, intraday, delisted history) not purchased | Coverage gaps, labelled rather than filled | Written evaluation before purchase (see `docs/PROVIDERS.md`) |
 | K9 | Only SPY, AAPL and MSFT daily bars stored; no index, sector ETF or wider equity history (Stooq, Yahoo excluded, GDELT unusable) | Sector analyses and a wider universe are blocked. Technical and event-study runs are not part of the panel run | Extend the Alpaca symbol list, or complete a licence evaluation for a price vendor |
-| K10 | FRED gold series withdrawn (404); no TIPS data ingested | Gold vs real rates blocked | Add a TIPS real-yield source; check a gold source's licence |
+| K10 | FRED gold series withdrawn (404); no gold price ingested. TIPS real yields are ingested (FRED.DFII10, from 2003) | Gold vs real rates blocked on the gold leg | Choose a licensed gold price source |
 | K11 | FRED HY OAS series begins 2023 | Short window for HY pairs and regimes | Accept the limit, or a longer licensed series |
 | K12 | Validated `FRED.DCOILWTICO~FRED.DTWEXBGS@1` has controlled holdout r = -0.027 (n = 2,832, about p = 0.16) | The oil and USD link does not survive the VIX control. The control is reported, not gating | Operator decides whether controlled holdout should gate Validated. Until then, treat the result as unconfirmed |
 | K13 | No LLM key; agents run deterministically | Agent text is template-based, not model-written | Add a provider key when available |
