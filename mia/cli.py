@@ -1,5 +1,5 @@
 """Command-line entry point: ``mia sources``, ``mia ingest``, ``mia replay``, ``mia runs``,
-``mia research``, ``mia forecast``, ``mia agents``, ``mia autonomous``.
+``mia research``, ``mia forecast``, ``mia agents``, ``mia autonomous``, ``mia schedule``.
 
 Every command prints JSON to stdout so results can be piped into other tools.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import signal
 import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -33,6 +34,7 @@ from mia.forecasting.runner import run_forecasting
 from mia.ingestion.base import FetchOptions, SourceAdapter, registry
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.runner import run_live, run_replay
+from mia.ingestion.scheduler import run_schedule
 from mia.research.autonomous.runner import monitor_validated, run_autonomous
 from mia.research.runner import run_research
 
@@ -119,6 +121,25 @@ async def _cmd_replay(settings: Settings, engine: AsyncEngine, args: argparse.Na
     )
     _emit(summary.to_dict())
     if summary.status == "failed":
+        raise SystemExit(1)
+
+
+async def _cmd_schedule(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
+    sessions = create_session_factory(engine)
+    await _sync_registry(sessions, settings)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
+    report = await run_schedule(sessions, settings, _raw_store(settings), once=args.once, stop=stop)
+    _emit(
+        {
+            "runs": [r.to_dict() for r in report.runs],
+            "errors": report.errors,
+            "stopped_early": stop.is_set() and not args.once,
+        }
+    )
+    if report.errors or any(r.status == "failed" for r in report.runs):
         raise SystemExit(1)
 
 
@@ -300,6 +321,14 @@ def build_parser() -> argparse.ArgumentParser:
     replay = sub.add_parser("replay", help="re-parse stored raw payloads of a finished run")
     replay.add_argument("run_id")
 
+    schedule = sub.add_parser(
+        "schedule", help="run live ingestion on an interval (every available source)"
+    )
+    schedule.add_argument("action", choices=["run"])
+    schedule.add_argument(
+        "--once", action="store_true", help="run each available source once, then exit"
+    )
+
     runs = sub.add_parser("runs", help="list recent ingestion runs")
     runs.add_argument("--source", default=None)
     runs.add_argument("--limit", type=int, default=20)
@@ -333,6 +362,7 @@ _COMMANDS = {
     "ingest": _cmd_ingest,
     "replay": _cmd_replay,
     "runs": _cmd_runs,
+    "schedule": _cmd_schedule,
     "research": _cmd_research,
     "forecast": _cmd_forecast,
     "agents": _cmd_agents,

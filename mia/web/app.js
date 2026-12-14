@@ -514,11 +514,85 @@
     }
   };
 
+  /* ---------- live updates (/ws/live) ---------- */
+  /* The socket carries version notices only, never data. A notice shows a banner and the user
+   * chooses when to refresh, so a form in progress is not wiped. A rejected key stops retries. */
+  M.live = function live() {
+    const bar = document.getElementById('live-banner');
+    if (!bar || !('WebSocket' in window)) return;
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/live`;
+    let known = null;
+    let delay = 1000;
+    let stopped = false;
+
+    const hide = () => {
+      bar.hidden = true;
+      bar.replaceChildren();
+    };
+    const show = (text, refresh) => {
+      const kids = [M.h('span', null, text)];
+      if (refresh) {
+        kids.push(
+          M.h(
+            'button',
+            {
+              class: 'btn',
+              type: 'button',
+              onclick: () => {
+                hide();
+                M.loadHeader();
+                M.route();
+              },
+            },
+            'Refresh view'
+          )
+        );
+      }
+      bar.replaceChildren(...kids);
+      bar.hidden = false;
+    };
+    window.addEventListener('hashchange', hide);
+
+    const connect = () => {
+      if (stopped) return;
+      const ws = new WebSocket(url);
+      ws.onopen = () => {
+        const key = M.apiKey();
+        if (key) ws.send(JSON.stringify({ type: 'auth', api_key: key }));
+      };
+      ws.onmessage = (ev) => {
+        let msg = null;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch (e) {
+          return;
+        }
+        if (!msg || (msg.type !== 'ready' && msg.type !== 'changed')) return;
+        delay = 1000;
+        if (known !== null && msg.version !== known) {
+          show('Stored data has changed since this view was loaded.', true);
+        }
+        known = msg.version;
+      };
+      ws.onclose = (ev) => {
+        if (ev.code === 1008) {
+          stopped = true;
+          show('Live updates are off: the API key was missing or rejected. Reload the page to enter it.', false);
+          return;
+        }
+        setTimeout(connect, delay);
+        delay = Math.min(delay * 2, 60000);
+      };
+    };
+    connect();
+  };
+
   window.addEventListener('hashchange', () => M.route());
   window.addEventListener('DOMContentLoaded', () => {
     M.initTheme();
     M.buildNav();
     M.loadHeader();
+    M.live();
     if (!location.hash) location.hash = '#/overview';
     M.route();
   });

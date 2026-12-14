@@ -59,6 +59,7 @@ class SecCurrentReports(SourceAdapter):
     name: ClassVar[str] = "SEC EDGAR current reports (Form 8-K, 8-K/A) and next-earnings estimate"
     base_url: ClassVar[str] = "https://data.sec.gov"
     required_settings: ClassVar[tuple[str, ...]] = ("contact_email",)
+    requires_targets: ClassVar[bool] = True
     min_interval_seconds: ClassVar[dict[str, float]] = {"data.sec.gov": 0.2}
     license_notes: ClassVar[str] = (
         "U.S. Government publication. SEC fair-access policy requires a descriptive User-Agent "

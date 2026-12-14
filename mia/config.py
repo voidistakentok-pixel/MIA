@@ -35,6 +35,17 @@ class Settings(BaseSettings):
     api_key: SecretStr | None = None
     rate_limit_per_minute: int = Field(default=120, ge=0)
     ask_rate_limit_per_minute: int = Field(default=6, ge=0)
+    # Open live-update connections allowed at once (see mia/api/live.py).
+    live_max_connections: int = Field(default=100, ge=1)
+
+    # Scheduled ingestion (mia schedule run). Each available source runs every interval over the
+    # lookback window; failures retry with exponential backoff; a run is "interrupted" if it stays
+    # running longer than stale_after.
+    schedule_interval_hours: float = Field(default=24.0, gt=0)
+    schedule_lookback_days: int = Field(default=365, ge=1)
+    schedule_retries: int = Field(default=2, ge=0)
+    schedule_retry_backoff_seconds: float = Field(default=60.0, ge=0)
+    schedule_stale_after_minutes: int = Field(default=180, ge=1)
 
 
 @lru_cache

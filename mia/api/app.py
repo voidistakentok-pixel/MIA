@@ -24,6 +24,8 @@ from mia.api import (
     macro,
     research,
 )
+from mia.api.live import install_live
+from mia.api.metrics import install_metrics
 from mia.api.security import install_perimeter
 from mia.config import Settings, get_settings
 from mia.db.session import create_engine
@@ -53,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Market Intelligence AI", version=__version__, lifespan=lifespan)
     install_perimeter(app, settings)
+    install_live(app, settings)
+    install_metrics(app, settings)
     app.include_router(explorer.router)
     app.include_router(research.router)
     app.include_router(macro.router)

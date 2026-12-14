@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: Phase 11 (security perimeter, intraday analytics, backup, dependency audit, Docker files). Phases 5 to 10 are committed. Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
+Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metrics`). Phases 5 to 11 are committed (Phase 11 is `0544f77`). Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
 
 ## Task board
 
@@ -48,12 +48,32 @@ Last updated: Phase 11 (security perimeter, intraday analytics, backup, dependen
 | P8-1 | Agent roster, evidence-bound orchestration, validation, research memory, API | 8 | Done (`73e6c10`) | `mia/agents/`, migration `0008` |
 | P9-1 | Autonomous hypothesis loop: candidate generation, in-sample selection, holdout validation, monitoring | 9 | Done (`a089647`) | `mia/research/autonomous/`, migration `0009` |
 | P10-1 | Read-only dashboard: vanilla JS SPA, text-only rendering, strict CSP, 20 sections | 10 | Done (`507336e`) | `mia/web/`, `mia/api/dashboard.py` |
-| P11-1 | API key, per-IP rate limits, audit log, security headers on `/api/*` | 11 | Done, uncommitted at time of writing | `mia/api/security.py`, `mia/config.py`, `mia/api/app.py` |
-| P11-2 | Intraday analytics (realized variance, bipower, jump share, time-of-day profile), synthetic bars only | 11 | Done, uncommitted | `mia/research/intraday.py` |
-| P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done, uncommitted | `scripts/backup_db.sh` |
-| P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done, uncommitted | `scripts/audit_dependencies.sh` |
+| P11-1 | API key, per-IP rate limits, audit log, security headers on `/api/*` | 11 | Done (`0544f77`) | `mia/api/security.py`, `mia/config.py`, `mia/api/app.py` |
+| P11-2 | Intraday analytics (realized variance, bipower, jump share, time-of-day profile), synthetic bars only | 11 | Done (`0544f77`) | `mia/research/intraday.py` |
+| P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
+| P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done (`0544f77`) | `scripts/audit_dependencies.sh` |
 | P11-5 | Dockerfile and `.dockerignore` | 11 | Written, **not built** (no Docker) | `Dockerfile`, `.dockerignore` |
 | P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Blocked on credentials and licences (K5, K8) | see `docs/PROVIDERS.md` |
+| P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
+| P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/app.js` |
+| P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
+
+## Phase 12 result
+
+- `mia schedule run` runs every source whose adapter is available once, then every `MIA_SCHEDULE_INTERVAL_HOURS`, over `MIA_SCHEDULE_LOOKBACK_DAYS`. `--once` runs one cycle and exits. Sources that need explicit targets (SEC_8K, manual CSV) never run unattended.
+- A failed fetch or parse retries with exponential backoff (`MIA_SCHEDULE_RETRIES`, `MIA_SCHEDULE_RETRY_BACKOFF_SECONDS`). A write conflict is not retried; it is recorded in `data_quality_checks` for a person to read.
+- At start-up, `running` rows older than `MIA_SCHEDULE_STALE_AFTER_MINUTES` are closed as `failed` with an "interrupted" message. A source that already has a live `running` row (for example from a manual `mia ingest`) is skipped for that cycle.
+- `/ws/live` sends a version notice when an ingestion or autonomous run starts or finishes. The notice carries no data. The dashboard then shows "Stored data has changed since this view was loaded" with a Refresh button. Auth is checked on the first message when `MIA_API_KEY` is set, because the HTTP perimeter does not cover WebSockets.
+- `/metrics` exposes request metrics for this process and run-state gauges read from PostgreSQL on each scrape, so scheduler runs appear without a push gateway. When `MIA_API_KEY` is set, a scrape must send `X-API-Key`.
+
+Verification: a browser check against a running API showed the banner after a test run row was inserted, and the row was then removed (`ingestion_runs` back to 71). Verification runs of `mia schedule run` wrote to the dev database `mia`.
+
+| Check | Command | Result |
+|---|---|---|
+| Lint and format | `uv run --extra dev ruff check .` and `ruff format --check .` | Clean |
+| Tests | `MIA_TEST_DATABASE_URL=…/mia_test uv run --extra dev pytest -q` | 279 passed (scheduler, live channel and metrics tests included) |
+
+Known limits for Phase 12: one scheduler process per host is assumed. Rate limits and live connections are per process (K14). No scheduler service is defined in Compose, and Docker is not verified (K1).
 
 ## Phases 5 to 11 result
 
@@ -163,6 +183,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K13 | No LLM key; agents run deterministically | Agent text is template-based, not model-written | Add a provider key when available |
 | K14 | Rate limits and the audit log are per process | Multiple workers would each allow the full limit | Run one worker, or add a shared limiter in front |
 | K15 | Backup dump is only checksummed, not encrypted | Dumps hold the full database; protect the backup directory | Encrypt backups at rest before any off-machine copy |
+| K16 | Frontend is vanilla JavaScript, not the React and Plotly stack in the directive | The live channel is WebSocket, but the dashboard is not React | Operator confirms the choice or requests a migration (`docs/ARCHITECTURE.md` section 3) |
 
 ## Dependencies on decisions outside the code
 
@@ -179,6 +200,8 @@ uv run alembic upgrade head
 uv run mia sources              # list registered sources
 uv run mia ingest UST          # live fetch; also CFTC, BLS, SEC (FRED, ALPACA once keyed)
 uv run mia replay <run-id>     # re-parse stored raw payloads without network access
-uv run mia-api                  # http://127.0.0.1:8000
+uv run mia schedule run --once  # one live ingestion cycle over all available sources
+uv run mia schedule run         # then every MIA_SCHEDULE_INTERVAL_HOURS
+uv run mia-api                  # http://127.0.0.1:8000 (/ws/live, /metrics)
 uv run pytest                   # set MIA_TEST_DATABASE_URL for integration tests
 ```

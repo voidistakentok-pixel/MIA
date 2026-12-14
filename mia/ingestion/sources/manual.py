@@ -40,6 +40,7 @@ class _ManualCsv(SourceAdapter):
     """Reads local CSV files named in ``targets``. Needs no credentials."""
 
     base_url: ClassVar[str] = "file://"
+    requires_targets: ClassVar[bool] = True
     license_status: ClassVar[str] = "unknown"
     license_notes: ClassVar[str] = (
         "User-supplied file. Its licence is the user's responsibility and is not verified here."

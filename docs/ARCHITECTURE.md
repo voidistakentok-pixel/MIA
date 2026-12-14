@@ -39,13 +39,15 @@ evidence-backed reporting. It never places orders and never executes trades. Cry
 
 Rejected for now: MongoDB Atlas (a `find_service` suggestion for PostgreSQL+pgvector; the directive mandates
 PostgreSQL, so it was not evaluated further). No vector store is added until Phase 6, when pgvector is needed.
-Redis, Prometheus, Grafana, MLflow and OpenTelemetry are deferred until a phase needs them. Background tasks,
-scheduled ingestion and object storage are not built either. Ingestion runs from the CLI.
+Redis, Grafana, MLflow and OpenTelemetry are deferred until a phase needs them. Prometheus-format metrics are served
+at `/metrics` through `prometheus_client`, without a Prometheus server. Scheduled ingestion is `mia schedule run`, a
+single process with no queue or broker. Object storage is not built; raw payloads and the lake are local files.
 
 **Frontend deviation.** The directive lists React, TypeScript, Vite or Next.js, Plotly and WebSockets. Phase 10 uses
-vanilla JavaScript with `textContent` rendering, a strict CSP (`script-src 'self'`), and polling instead of WebSockets.
-The reason is to avoid a build step and keep the dashboard small and auditable. The operator should confirm this choice
-or ask for a migration. No React code exists.
+vanilla JavaScript with `textContent` rendering and a strict CSP (`script-src 'self'`). Phase 12 adds a WebSocket
+channel, `/ws/live`, that sends only version notices; the page then asks the user to refresh, so no data is pushed.
+The reason for vanilla JavaScript is to avoid a build step and keep the dashboard small and auditable. The operator
+should confirm this choice or ask for a migration. No React or Plotly code exists.
 Kubernetes and cloud services are deferred to Phase 11.
 
 Layout note: the directive's `apps/` and `services/` tree is replaced by a single `mia/` package.
@@ -103,7 +105,8 @@ market-intelligence-ai/
 | 8 | Agent framework, orchestrator, validation, research memory | Done (`73e6c10`) |
 | 9 | Hypothesis generation, experiments, multiple-testing correction, archive | Done (`a089647`). Controlled check reported, not gating (K12) |
 | 10 | Full 20-section dashboard | Done (`507336e`) |
-| 11 | Security perimeter, intraday analytics, backup, dependency audit, Dockerfile. More data and asset classes are blocked (K5, K8) | Done. Dockerfile not built (K1) |
+| 11 | Security perimeter, intraday analytics, backup, dependency audit, Dockerfile. More data and asset classes are blocked (K5, K8) | Done (`0544f77`). Dockerfile not built (K1) |
+| 12 | Scheduled ingestion, `/ws/live` update notices, `/metrics` | Done. No scheduler service in Compose (K1) |
 
 ## 7. Critical technical concerns
 

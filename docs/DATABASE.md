@@ -84,6 +84,9 @@ The directive's list of 30 tables was extended where phases required more (for e
 | 0008_agents | 8 | agent_runs, agent_outputs, research_reports, research_memory |
 | 0009_autonomous | 9 | autonomous_runs, research_hypotheses, research_experiments, research_results, research_status_events, research_monitor_checks |
 
+Phase 12 adds no migration. The scheduler writes `ingestion_runs`. `/ws/live` checks the run counts and latest
+`updated_at` values of `ingestion_runs` and `autonomous_runs` to decide when to send a notice.
+
 Planned but not created: `market_quotes`, `financial_statements`, `financial_metrics`, `news_articles`,
 `news_entities`, `news_relationships` and `economic_events`. Forecast outputs use `forecasts` and
 `forecast_evaluations`, not separate `model_predictions` or `backtest_runs` tables. pgvector is not used.

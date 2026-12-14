@@ -47,6 +47,9 @@ class SourceAdapter(ABC):
     # One of mia.db.models.LICENSE_STATUSES; "unknown" until verified.
     license_status: ClassVar[str] = "unknown"
     default_targets: ClassVar[tuple[str, ...]] = ()
+    # True when the adapter cannot fetch anything without explicit targets (for example CSV paths
+    # or a CIK list). The scheduler does not run such a source unattended.
+    requires_targets: ClassVar[bool] = False
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
