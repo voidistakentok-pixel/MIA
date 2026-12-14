@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from mia.db.base import Base, TimestampMixin
+from mia.research.autonomous.statuses import HYPOTHESIS_STATUSES as HYPOTHESIS_STATUS_NAMES
 
 ASSET_STATUSES = ("active", "delisted", "suspended", "unknown")
 IDENTIFIER_TYPES = ("cik", "cusip", "isin", "sedol", "figi", "lei", "provider_symbol")
@@ -739,3 +740,142 @@ class ResearchMemory(Base, TimestampMixin):
     answer: Mapped[str] = mapped_column(Text)
     evidence_keys: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     known_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+AUTONOMOUS_RUN_STATUSES = ("running", "completed", "failed")
+MONITOR_DECISIONS = ("holding", "degraded", "awaiting_data")
+
+
+class AutonomousRun(Base, TimestampMixin):
+    """One pass of the autonomous loop over the research panel. The archive JSON next to the
+    database holds the full record; these columns keep the run queryable."""
+
+    __tablename__ = "autonomous_runs"
+    __table_args__ = (
+        CheckConstraint(_in_list("status", AUTONOMOUS_RUN_STATUSES), name="status"),
+        Index("ix_autonomous_runs_started_at", "started_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    status: Mapped[str] = mapped_column(String(16))
+    data_mode: Mapped[str] = mapped_column(String(16))
+    panel_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    panel_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    split_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    holdout_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    tested_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    validated_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    status_counts: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    panel: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    archive_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ResearchHypothesis(Base, TimestampMixin):
+    """A generated hypothesis. ``status`` is the current status; its history is in
+    ``research_status_events``, which is append-only."""
+
+    __tablename__ = "research_hypotheses"
+    __table_args__ = (
+        UniqueConstraint("run_id", "hypothesis_key", name="uq_research_hypotheses_run"),
+        CheckConstraint(_in_list("status", HYPOTHESIS_STATUS_NAMES), name="status"),
+        Index("ix_research_hypotheses_key", "hypothesis_key"),
+        Index("ix_research_hypotheses_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("autonomous_runs.id", ondelete="CASCADE"), index=True
+    )
+    hypothesis_key: Mapped[str] = mapped_column(String(160))
+    rank: Mapped[int] = mapped_column(Integer)
+    left_code: Mapped[str] = mapped_column(String(64))
+    right_code: Mapped[str] = mapped_column(String(64))
+    lag_days: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(24))
+    status_reason: Mapped[str] = mapped_column(Text)
+    rank_score: Mapped[float] = mapped_column(Double)
+    novelty: Mapped[float] = mapped_column(Double)
+    importance: Mapped[float] = mapped_column(Double)
+    testability: Mapped[float] = mapped_column(Double)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class ResearchExperiment(Base, TimestampMixin):
+    """The design of the test run for one hypothesis: estimator, split, thresholds and the hash
+    of the exact joined sample."""
+
+    __tablename__ = "research_experiments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    hypothesis_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("research_hypotheses.id", ondelete="CASCADE"), unique=True
+    )
+    design: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    data_hash: Mapped[str] = mapped_column(String(64))
+
+
+class ResearchResult(Base, TimestampMixin):
+    """One statistical stage of an experiment: in-sample, halves, holdout or controlled."""
+
+    __tablename__ = "research_results"
+    __table_args__ = (UniqueConstraint("experiment_id", "stage", name="uq_research_results_stage"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("research_experiments.id", ondelete="CASCADE"), index=True
+    )
+    stage: Mapped[str] = mapped_column(String(48))
+    n: Mapped[int] = mapped_column(Integer)
+    r: Mapped[float | None] = mapped_column(Double, nullable=True)
+    p_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    q_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    ci_low: Mapped[float | None] = mapped_column(Double, nullable=True)
+    ci_high: Mapped[float | None] = mapped_column(Double, nullable=True)
+    passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+
+class ResearchStatusEvent(Base):
+    """Append-only status history. A database trigger rejects updates and deletes."""
+
+    __tablename__ = "research_status_events"
+    __table_args__ = (
+        UniqueConstraint("hypothesis_id", "seq", name="uq_research_status_events_seq"),
+        CheckConstraint(_in_list("status", HYPOTHESIS_STATUS_NAMES), name="status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    hypothesis_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("research_hypotheses.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ResearchMonitorCheck(Base):
+    """One re-test of a Validated hypothesis on observations after its holdout end."""
+
+    __tablename__ = "research_monitor_checks"
+    __table_args__ = (CheckConstraint(_in_list("decision", MONITOR_DECISIONS), name="decision"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    hypothesis_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("research_hypotheses.id", ondelete="CASCADE"), index=True
+    )
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    after_date: Mapped[date] = mapped_column(Date)
+    through_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    decision: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(Text)
+    n: Mapped[int] = mapped_column(Integer)
+    r: Mapped[float | None] = mapped_column(Double, nullable=True)
+    p_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    q_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    data_hash: Mapped[str] = mapped_column(String(64))

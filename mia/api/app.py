@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from mia import __version__
-from mia.api import agents, companies, events, explorer, forecasting, macro, research
+from mia.api import agents, autonomous, companies, events, explorer, forecasting, macro, research
 from mia.config import Settings, get_settings
 from mia.db.session import create_engine
 from mia.logging_config import configure_logging
@@ -44,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(events.router)
     app.include_router(forecasting.router)
     app.include_router(agents.router)
+    app.include_router(autonomous.router)
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:

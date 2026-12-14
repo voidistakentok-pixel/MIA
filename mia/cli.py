@@ -1,5 +1,5 @@
 """Command-line entry point: ``mia sources``, ``mia ingest``, ``mia replay``, ``mia runs``,
-``mia research``, ``mia forecast``.
+``mia research``, ``mia forecast``, ``mia agents``, ``mia autonomous``.
 
 Every command prints JSON to stdout so results can be piped into other tools.
 """
@@ -21,12 +21,19 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 import mia.ingestion.sources  # noqa: F401  (registers every adapter)
 from mia.agents.orchestrator import get_run, list_runs, run_question
 from mia.config import Settings, get_settings
-from mia.db.models import AssetRelationship, DataSourceRegistry, ForecastModel, IngestionRun
+from mia.db.models import (
+    AssetRelationship,
+    AutonomousRun,
+    DataSourceRegistry,
+    ForecastModel,
+    IngestionRun,
+)
 from mia.db.session import create_engine, create_session_factory
 from mia.forecasting.runner import run_forecasting
 from mia.ingestion.base import FetchOptions, SourceAdapter, registry
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.runner import run_live, run_replay
+from mia.research.autonomous.runner import monitor_validated, run_autonomous
 from mia.research.runner import run_research
 
 
@@ -195,6 +202,56 @@ async def _cmd_research(settings: Settings, engine: AsyncEngine, args: argparse.
     )
 
 
+async def _cmd_autonomous(
+    settings: Settings, engine: AsyncEngine, args: argparse.Namespace
+) -> None:
+    sessions = create_session_factory(engine)
+    if args.action == "run":
+        _emit(await run_autonomous(sessions, settings))
+        return
+    if args.action == "monitor":
+        _emit(await monitor_validated(sessions))
+        return
+    if args.action == "show":
+        if not args.run_id:
+            raise SystemExit("error: autonomous show needs a run_id")
+        run_id = uuid.UUID(args.run_id)
+        async with sessions() as s:
+            row = await s.get(AutonomousRun, run_id)
+        if row is None:
+            raise SystemExit(f"error: no autonomous run {args.run_id}")
+        path = settings.data_dir / "research" / "autonomous" / f"{run_id}.json"
+        if not path.is_file():
+            raise SystemExit(f"error: no archive record for run {args.run_id}")
+        _emit(json.loads(path.read_text(encoding="utf-8")))
+        return
+    async with sessions() as s:
+        rows = (
+            (
+                await s.execute(
+                    select(AutonomousRun)
+                    .order_by(AutonomousRun.started_at.desc())
+                    .limit(args.limit)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    _emit(
+        [
+            {
+                "run_id": str(r.id),
+                "status": r.status,
+                "started_at": r.started_at,
+                "candidates": r.candidate_count,
+                "tested": r.tested_count,
+                "validated": r.validated_count,
+            }
+            for r in rows
+        ]
+    )
+
+
 async def _cmd_agents(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
     sessions = create_session_factory(engine)
     if args.action == "ask":
@@ -260,6 +317,14 @@ def build_parser() -> argparse.ArgumentParser:
     agents.add_argument("question", nargs="?", help="for ask: the question; for show: a run_id")
     agents.add_argument("--known-at", default=None, help="ISO timestamp; default is now")
     agents.add_argument("--limit", type=int, default=20)
+
+    autonomous = sub.add_parser(
+        "autonomous",
+        help="run the autonomous loop, re-check Validated hypotheses, or list and show runs",
+    )
+    autonomous.add_argument("action", choices=["run", "monitor", "list", "show"])
+    autonomous.add_argument("run_id", nargs="?", help="for show: a run_id")
+    autonomous.add_argument("--limit", type=int, default=20)
     return parser
 
 
@@ -271,6 +336,7 @@ _COMMANDS = {
     "research": _cmd_research,
     "forecast": _cmd_forecast,
     "agents": _cmd_agents,
+    "autonomous": _cmd_autonomous,
 }
 
 
