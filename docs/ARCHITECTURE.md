@@ -95,7 +95,7 @@ market-intelligence-ai/
 | Phase | Deliverable | State |
 |---|---|---|
 | 0 | Architecture, repo map, dependency list, task board, technical decisions | Done |
-| 1 | Python project, PostgreSQL, DuckDB, Parquet lake, FastAPI, Compose file, logging, config, migrations, tests | Done locally. Compose not run (no Docker) |
+| 1 | Python project, PostgreSQL, DuckDB, Parquet lake, FastAPI, Compose file, logging, config, migrations, tests | Done. Compose verified (concern 8, K1) |
 | 2 | Provider framework, SEC, FRED/ALFRED, Treasury, CFTC, BLS, quality monitor | Done. FRED and Alpaca adapters are keyed and not run (K5) |
 | 3 | OHLCV storage, corporate actions, identifiers, index membership, delisted support, historical explorer API | Done (no equity price data loaded yet, K9) |
 | 4 | Technical analysis, statistics, pattern discovery, regimes, cross-asset, event studies | Done. Equity-dependent parts blocked (K9) |
@@ -105,8 +105,8 @@ market-intelligence-ai/
 | 8 | Agent framework, orchestrator, validation, research memory | Done (`73e6c10`) |
 | 9 | Hypothesis generation, experiments, multiple-testing correction, archive | Done (`a089647`). Controlled check reported, not gating (K12) |
 | 10 | Full 20-section dashboard | Done (`507336e`) |
-| 11 | Security perimeter, intraday analytics, backup, dependency audit, Dockerfile. More data and asset classes are blocked (K5, K8) | Done (`0544f77`). Dockerfile not built (K1) |
-| 12 | Scheduled ingestion, `/ws/live` update notices, `/metrics` | Done. No scheduler service in Compose (K1) |
+| 11 | Security perimeter, intraday analytics, backup, dependency audit, Dockerfile. More data and asset classes are blocked (K5, K8) | Done (`0544f77`). Dockerfile built and run (K1) |
+| 12 | Scheduled ingestion, `/ws/live` update notices, `/metrics` | Done. Scheduler service in Compose, verified (K1) |
 
 ## 7. Critical technical concerns
 
@@ -124,5 +124,7 @@ market-intelligence-ai/
    beyond what the licence allows. See `docs/PROVIDERS.md`.
 7. **Local compute**: 64 GB is enough for partitioned DuckDB/Parquet work but not for holding all history in
    memory. Pipelines must stream by partition.
-8. **Docker verification**: the Compose file is unverified on this machine. Local development uses Homebrew
-   PostgreSQL, and the test suite targets the same schema.
+8. **Docker verification**: the Compose stack ran on Colima (Docker Engine, standalone `docker-compose`). `migrate`
+   reached `0009_autonomous` on an empty database. `api` reported ready and enforced `X-API-Key`. `scheduler`
+   completed live runs for seven sources, and rows survived `down` and `up` on the named volume. Local development
+   uses Homebrew PostgreSQL, and the test suite targets the same schema.

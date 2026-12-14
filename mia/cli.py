@@ -35,6 +35,7 @@ from mia.ingestion.base import FetchOptions, SourceAdapter, registry
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.runner import run_live, run_replay
 from mia.ingestion.scheduler import run_schedule
+from mia.logging_config import configure_logging
 from mia.research.autonomous.runner import monitor_validated, run_autonomous
 from mia.research.runner import run_research
 
@@ -373,6 +374,8 @@ _COMMANDS = {
 async def _main_async(argv: list[str] | None) -> int:
     args = build_parser().parse_args(argv)
     settings = get_settings()
+    # Logs go to stderr so JSON command output on stdout stays machine-readable.
+    configure_logging(settings.log_level, settings.log_json, stream=sys.stderr)
     engine = create_engine(settings)
     try:
         await _COMMANDS[args.command](settings, engine, args)

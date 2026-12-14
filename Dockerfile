@@ -1,4 +1,4 @@
-# API image for a single-process deployment. Not built or run in the development environment (no Docker).
+# API and scheduler image, one process per container. Used by docker-compose.yml (migrate, api, scheduler).
 # Build: docker build -t mia-api .   Run: docker run --env-file .env -p 127.0.0.1:8000:8000 mia-api
 FROM python:3.12-slim
 
@@ -13,7 +13,7 @@ COPY database ./database
 COPY mia ./mia
 RUN uv sync --frozen --no-dev
 
-RUN useradd --system --uid 10001 mia && mkdir -p /app/data && chown mia /app/data
+RUN useradd --uid 10001 --no-create-home mia && mkdir -p /app/data && chown mia /app/data
 USER mia
 ENV PATH="/app/.venv/bin:$PATH" MIA_APP_ENV=production MIA_DATA_DIR=/app/data
 

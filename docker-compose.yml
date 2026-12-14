@@ -1,3 +1,21 @@
+# Local stack: PostgreSQL, one-shot migrations, the API and the scheduled ingestion loop.
+# Start: docker compose up -d --build   Stop: docker compose down   Reset data: docker compose down -v
+# Required in .env (or the shell): MIA_POSTGRES_PASSWORD, MIA_API_KEY. Optional: MIA_CONTACT_EMAIL, provider keys.
+x-app: &app
+  build: .
+  image: mia-api:local
+  env_file: .env
+  environment:
+    MIA_APP_ENV: production
+    MIA_DATABASE_URL: postgresql+psycopg://mia:${MIA_POSTGRES_PASSWORD:?set MIA_POSTGRES_PASSWORD in .env}@postgres:5432/mia
+    MIA_DATA_DIR: /app/data
+    MIA_API_KEY: ${MIA_API_KEY:?set MIA_API_KEY in .env (python3 -c "import secrets; print(secrets.token_urlsafe(32))")}
+  volumes:
+    - appdata:/app/data
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -6,7 +24,7 @@ services:
       POSTGRES_PASSWORD: ${MIA_POSTGRES_PASSWORD:?set MIA_POSTGRES_PASSWORD in .env}
       POSTGRES_DB: mia
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${MIA_POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -15,5 +33,30 @@ services:
       timeout: 3s
       retries: 10
 
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${MIA_API_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  scheduler:
+    <<: *app
+    command: ["mia", "schedule", "run"]
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  appdata:

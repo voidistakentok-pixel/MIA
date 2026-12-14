@@ -16,7 +16,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P1-5 | Alembic migrations, Phase 1 schema (5 tables) | 1 | Done | `database/migrations/`, `alembic.ini` |
 | P1-6 | Parquet lake, content-addressed, DuckDB and Polars access | 1 | Done | `mia/storage/lake.py` |
 | P1-7 | FastAPI app, `/health`, `/health/ready`, `mia-api` script | 1 | Done | `mia/api/` |
-| P1-8 | Docker Compose for PostgreSQL + pgvector | 1 | Written, **not run** (no Docker) | `docker-compose.yml` |
+| P1-8 | Docker Compose for PostgreSQL + pgvector | 1 | Done. Verified on Colima (K1 closed) | `docker-compose.yml` |
 | P1-9 | Tests: unit and integration against PostgreSQL | 1 | Done | `tests/` |
 | P1-10 | Documentation set | 0-1 | Done | `docs/`, `README.md` |
 | P2-1 | Provider adapter framework (rate limits, retries, raw store, replay) | 2 | Done | `mia/ingestion/base.py`, `http.py`, `raw_store.py`, `runner.py` |
@@ -52,7 +52,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P11-2 | Intraday analytics (realized variance, bipower, jump share, time-of-day profile), synthetic bars only | 11 | Done (`0544f77`) | `mia/research/intraday.py` |
 | P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
 | P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done (`0544f77`) | `scripts/audit_dependencies.sh` |
-| P11-5 | Dockerfile and `.dockerignore` | 11 | Written, **not built** (no Docker) | `Dockerfile`, `.dockerignore` |
+| P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run as UID 10001 (K1 closed) | `Dockerfile`, `.dockerignore` |
 | P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Blocked on credentials and licences (K5, K8) | see `docs/PROVIDERS.md` |
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
 | P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/app.js` |
@@ -73,7 +73,7 @@ Verification: a browser check against a running API showed the banner after a te
 | Lint and format | `uv run --extra dev ruff check .` and `ruff format --check .` | Clean |
 | Tests | `MIA_TEST_DATABASE_URL=…/mia_test uv run --extra dev pytest -q` | 279 passed (scheduler, live channel and metrics tests included) |
 
-Known limits for Phase 12: one scheduler process per host is assumed. Rate limits and live connections are per process (K14). No scheduler service is defined in Compose, and Docker is not verified (K1).
+Known limits for Phase 12: one scheduler process per host is assumed. Rate limits and live connections are per process (K14). The Compose stack, including the scheduler service, was verified on Colima (K1 closed).
 
 ## Phases 5 to 11 result
 
@@ -168,7 +168,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 
 | # | Problem | Impact | Plan |
 |---|---|---|---|
-| K1 | `docker-compose.yml` not executed (Docker not installed) | Compose setup unverified | Install Docker Desktop and run `docker compose up -d`; re-test readiness |
+| K1 | Docker Compose stack was unverified | Closed. Verified on Colima: migrate, api readiness and auth, scheduler live runs, data kept across `down`/`up` | None. Re-run on a cloud host with P11-6 |
 | K2 | ~~Identifier uniqueness allows duplicates when `valid_from` is NULL~~ | Closed in Phase 3: `NULLS NOT DISTINCT` constraints | None |
 | K3 | Starlette warns that `httpx` with TestClient is deprecated | Test warning only | Upgrade or pin when dependencies are next updated |
 | K4 | Port 8765 is held by an unrelated process on this machine | Not used by this project. Port 8766 used for live checks | None needed. Do not kill the process |
@@ -189,7 +189,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 
 - Provider API keys (FRED, Alpaca, Nasdaq Data Link): the user must create accounts. No keys have been invented.
 - Any paid data vendor purchase requires a written evaluation first (see `docs/PROVIDERS.md`).
-- Docker installation for the Compose path is optional. Homebrew PostgreSQL is the working local database.
+- Docker is needed only for the Compose path. Homebrew PostgreSQL is the working local database.
 
 ## How to run
 

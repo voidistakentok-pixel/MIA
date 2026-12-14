@@ -113,12 +113,12 @@ come with a migration, or this test fails.
 
 ## Local setup
 
-Docker is not installed on the development machine, so PostgreSQL 17 was installed with Homebrew:
+The development machine runs PostgreSQL 17 from Homebrew:
 
 ```bash
 brew install postgresql@17 && brew services start postgresql@17
 createuser -s mia && createdb -O mia mia && createdb -O mia mia_test
 ```
 
-`docker-compose.yml` provides the same database through the `pgvector/pgvector:pg17` image. It is written but
-not verified. Its image includes pgvector, which no migration uses.
+`docker-compose.yml` provides the same database through the `pgvector/pgvector:pg17` image. It was verified on
+Colima: migrations ran, and data survived `down` and `up`. Its image includes pgvector, which no migration uses.

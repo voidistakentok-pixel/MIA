@@ -23,10 +23,11 @@ uv run mia-api                     # serves on http://127.0.0.1:8000
 curl http://127.0.0.1:8000/health/ready
 ```
 
-Docker alternative (not yet verified on this machine):
+Docker alternative (verified on Colima with a standalone `docker-compose` v2 CLI):
 
 ```bash
-docker compose up -d               # set MIA_POSTGRES_PASSWORD in .env first
+# .env needs MIA_POSTGRES_PASSWORD and MIA_API_KEY
+docker compose up -d --build       # migrate runs first, then api and scheduler
 ```
 
 ## Development

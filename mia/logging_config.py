@@ -4,6 +4,7 @@ import json
 import logging
 import sys
 from datetime import UTC, datetime
+from typing import TextIO
 
 
 class JsonFormatter(logging.Formatter):
@@ -24,8 +25,10 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
-def configure_logging(level: str = "INFO", json_output: bool = False) -> None:
-    handler = logging.StreamHandler(sys.stdout)
+def configure_logging(
+    level: str = "INFO", json_output: bool = False, stream: TextIO | None = None
+) -> None:
+    handler = logging.StreamHandler(stream or sys.stdout)
     if json_output:
         handler.setFormatter(JsonFormatter())
     else:
