@@ -1,0 +1,35 @@
+# Runs the MIA ingestion scheduler once per trigger against the production database.
+# Render's free plan has no background worker, so this replaces the mia-scheduler worker.
+# Raw payloads go to the runner's temporary directory and are discarded after each run.
+name: scheduler
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: mia-scheduler
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MIA_APP_ENV: production
+      MIA_LOG_JSON: "true"
+      MIA_DATA_DIR: ${{ runner.temp }}/mia-data
+      MIA_DATABASE_URL: ${{ secrets.MIA_DATABASE_URL }}
+      MIA_CONTACT_EMAIL: ${{ secrets.MIA_CONTACT_EMAIL }}
+      MIA_FRED_API_KEY: ${{ secrets.MIA_FRED_API_KEY }}
+      MIA_ALPACA_KEY_ID: ${{ secrets.MIA_ALPACA_KEY_ID }}
+      MIA_ALPACA_SECRET_KEY: ${{ secrets.MIA_ALPACA_SECRET_KEY }}
+      MIA_GOLDAPI_KEY: ${{ secrets.MIA_GOLDAPI_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --no-dev
+      - run: uv run mia schedule run --once
