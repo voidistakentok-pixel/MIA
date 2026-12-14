@@ -9,13 +9,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "plotly.js-dist-min": "4.3.1",
+    "plotly.js-basic-dist-min": "^4.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "plotly.js-dist-min": "4.3.1",
     "typescript": "5.9.3",
     "vite": "8.4.3"
   }

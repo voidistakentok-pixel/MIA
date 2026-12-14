@@ -5,7 +5,13 @@ const API = process.env.MIA_API_URL ?? 'http://127.0.0.1:8000';
 
 export default defineConfig({
   base: '/app/',
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: false,
+    // Plotly (basic build) is ~1.1 MB and loads only when a chart first renders, not with the dashboard shell.
+    chunkSizeWarningLimit: 1200,
+  },
   oxc: { jsx: { runtime: 'automatic' } },
   server: {
     port: 5173,

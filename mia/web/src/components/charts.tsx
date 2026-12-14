@@ -31,7 +31,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 /* Plotly is large, so it is fetched the first time a chart renders rather than with the dashboard shell. */
 let plotlyModule: Promise<typeof PlotlyNs> | null = null;
 function loadPlotly(): Promise<typeof PlotlyNs> {
-  plotlyModule ??= import('plotly.js-dist-min').then((m) => m.default);
+  plotlyModule ??= import('plotly.js-basic-dist-min').then((m) => m.default);
   return plotlyModule;
 }
 
