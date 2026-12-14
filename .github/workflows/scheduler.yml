@@ -19,7 +19,7 @@ jobs:
     env:
       MIA_APP_ENV: production
       MIA_LOG_JSON: "true"
-      MIA_DATA_DIR: ${{ runner.temp }}/mia-data
+      MIA_DATA_DIR: /tmp/mia-data
       MIA_DATABASE_URL: ${{ secrets.MIA_DATABASE_URL }}
       MIA_CONTACT_EMAIL: ${{ secrets.MIA_CONTACT_EMAIL }}
       MIA_FRED_API_KEY: ${{ secrets.MIA_FRED_API_KEY }}
