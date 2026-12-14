@@ -1,4 +1,5 @@
-"""Command-line entry point: ``mia sources``, ``mia ingest``, ``mia replay``, ``mia runs``.
+"""Command-line entry point: ``mia sources``, ``mia ingest``, ``mia replay``, ``mia runs``,
+``mia research``.
 
 Every command prints JSON to stdout so results can be piped into other tools.
 """
@@ -13,17 +14,18 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 import mia.ingestion.sources  # noqa: F401  (registers every adapter)
 from mia.config import Settings, get_settings
-from mia.db.models import DataSourceRegistry, IngestionRun
+from mia.db.models import AssetRelationship, DataSourceRegistry, IngestionRun
 from mia.db.session import create_engine, create_session_factory
 from mia.ingestion.base import FetchOptions, SourceAdapter, registry
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.runner import run_live, run_replay
+from mia.research.runner import run_research
 
 
 def _raw_store(settings: Settings) -> RawStore:
@@ -140,6 +142,32 @@ async def _cmd_runs(settings: Settings, engine: AsyncEngine, args: argparse.Name
     )
 
 
+async def _cmd_research(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
+    sessions = create_session_factory(engine)
+    if args.action == "run":
+        record = await run_research(sessions, settings)
+        _emit(record)
+        return
+    async with sessions() as s:
+        query = (
+            select(
+                AssetRelationship.run_id,
+                func.min(AssetRelationship.created_at).label("created_at"),
+                func.count().label("rows"),
+            )
+            .group_by(AssetRelationship.run_id)
+            .order_by(func.min(AssetRelationship.created_at).desc())
+            .limit(args.limit)
+        )
+        runs = (await s.execute(query)).all()
+    _emit(
+        [
+            {"run_id": str(r.run_id), "created_at": r.created_at, "relationship_rows": r.rows}
+            for r in runs
+        ]
+    )
+
+
 def _date(text: str) -> date:
     try:
         return date.fromisoformat(text)
@@ -166,6 +194,10 @@ def build_parser() -> argparse.ArgumentParser:
     runs = sub.add_parser("runs", help="list recent ingestion runs")
     runs.add_argument("--source", default=None)
     runs.add_argument("--limit", type=int, default=20)
+
+    research = sub.add_parser("research", help="run the research laboratory or list its runs")
+    research.add_argument("action", choices=["run", "list"])
+    research.add_argument("--limit", type=int, default=20)
     return parser
 
 
@@ -174,6 +206,7 @@ _COMMANDS = {
     "ingest": _cmd_ingest,
     "replay": _cmd_replay,
     "runs": _cmd_runs,
+    "research": _cmd_research,
 }
 
 

@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from mia import __version__
-from mia.api import explorer
+from mia.api import explorer, research
 from mia.config import Settings, get_settings
 from mia.db.session import create_engine
 from mia.logging_config import configure_logging
@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Market Intelligence AI", version=__version__, lifespan=lifespan)
     app.include_router(explorer.router)
+    app.include_router(research.router)
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:

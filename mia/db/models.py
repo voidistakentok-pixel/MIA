@@ -15,6 +15,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Double,
     ForeignKey,
     Index,
     Integer,
@@ -431,3 +432,66 @@ class FeatureDefinition(Base, TimestampMixin):
     family: Mapped[str] = mapped_column(String(32))
     description: Mapped[str] = mapped_column(Text)
     parameters: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class MarketRegime(Base, TimestampMixin):
+    """One dated regime label from one model run. Rows of a run are immutable.
+
+    ``probability`` is set only by probabilistic models. Full-sample smoothed labels are
+    retrospective descriptions and must not be read as what was known on ``date``.
+    """
+
+    __tablename__ = "market_regimes"
+    __table_args__ = (
+        UniqueConstraint("run_id", "model_code", "obs_date", name="uq_market_regimes_run_date"),
+        CheckConstraint(
+            "probability IS NULL OR (probability >= 0 AND probability <= 1)",
+            name="probability_range",
+        ),
+        Index("ix_market_regimes_model_date", "model_code", "obs_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    model_code: Mapped[str] = mapped_column(String(64))
+    obs_date: Mapped[date] = mapped_column(Date)
+    label: Mapped[str] = mapped_column(String(32))
+    probability: Mapped[float | None] = mapped_column(Double, nullable=True)
+    features: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class AssetRelationship(Base, TimestampMixin):
+    """One tested relationship (pair summary or discovery candidate) from one research run.
+
+    Statistics are associations in a historical sample. ``verdict`` and ``status`` come from the
+    multiple-testing rules in ``mia.research``; the full record is kept in ``payload``.
+    """
+
+    __tablename__ = "asset_relationships"
+    __table_args__ = (
+        UniqueConstraint("run_id", "relation_key", name="uq_asset_relationships_run_key"),
+        CheckConstraint("relation_kind IN ('pair', 'discovery')", name="relation_kind"),
+        CheckConstraint("lag_days IS NULL OR lag_days >= 0", name="lag_non_negative"),
+        CheckConstraint(
+            "correlation IS NULL OR (correlation >= -1 AND correlation <= 1)",
+            name="correlation_range",
+        ),
+        Index("ix_asset_relationships_codes", "left_code", "right_code"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    relation_kind: Mapped[str] = mapped_column(String(16))
+    relation_key: Mapped[str] = mapped_column(String(160))
+    left_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    right_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lag_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(48))
+    verdict: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    obs_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    window_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    window_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    correlation: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    p_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    q_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")

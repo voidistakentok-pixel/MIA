@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: Phase 3 complete (historical market engine and explorer API). Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
+Last updated: Phase 4 complete (research laboratory). Phase 3 historical market engine and explorer API before it. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
 
 ## Task board
 
@@ -34,7 +34,39 @@ Last updated: Phase 3 complete (historical market engine and explorer API). Phas
 | P3-4 | Adjustment (split and cash dividend, Float64 on read) and features (10 specs) | 3 | Done | `mia/market/adjust.py`, `mia/market/features.py` |
 | P3-5 | Explorer API: listings, prices, actions, features, index members, coverage | 3 | Done | `mia/api/explorer.py`, `mia/market/queries.py` |
 | P3-6 | Alpaca daily bars | 3 | Written, **not run** (needs Alpaca keys) | `mia/ingestion/sources/alpaca.py` |
-| P4+ | Phases 4-11 | 4-11 | Not started | see `docs/ARCHITECTURE.md` section 6 |
+| P4-1 | Migration `0005`: research tables (runs, relationships, regimes) | 4 | Done | `database/migrations/versions/0005_research_outputs.py`, `mia/db/models.py` |
+| P4-2 | Cross-asset association tests: Pearson, Spearman, partial correlation, mutual information, lead-lag, rolling correlation, HAC OLS | 4 | Done (4 of 11 blocked: no equity or TIPS data) | `mia/research/cross_asset.py`, `stats.py` |
+| P4-3 | Pattern discovery: in-sample search, holdout confirmation, BH correction across all tests | 4 | Done | `mia/research/discovery.py`, `multiple_testing.py` |
+| P4-4 | Regimes: stress Gaussian HMM (retrospective), macro rules (Sahm, inflation bands) | 4 | Done | `mia/research/regimes.py` |
+| P4-5 | Technical analysis and event study | 4 | Written, **blocked** (no price data) | `mia/research/technical.py`, `event_study.py` |
+| P4-6 | Research runner, run records, CLI `mia research run|list`, API | 4 | Done | `mia/research/runner.py`, `mia/cli.py`, `mia/api/research.py` |
+| P5+ | Phases 5-11 | 5-11 | Not started | see `docs/ARCHITECTURE.md` section 6 |
+
+## Phase 4 result
+
+Run `fcd3f57a-f949-4583-bab9-87e179f14021` on the dev database (record: `data/research/<run_id>.json`).
+
+| Analysis | Status | Result |
+|---|---|---|
+| Cross-asset associations | 7 computed, 4 blocked | Blocked: equity/ETF pairs (3) and gold vs real rates. Computed pairs are listed with n, lag and caveats |
+| Pattern discovery | Computed | 33 tests on the in-sample period (1990 to 2015-06-30). 7 selected at BH q < 0.05. 5 confirmed on the holdout with the same sign and BH correction |
+| Stress regimes | Computed, retrospective | Gaussian HMM on log VIX, HY OAS and 20-day USD change. BIC chose k = 3 (5,074.7 vs 5,669.7 for k = 2). Full-sample smoothing, so labelled as not tradable |
+| Macro rules | Computed | Sahm trigger (0.5 pp) and inflation bands (1 to 3%), computed from BLS data |
+| Technical analysis, event study | Blocked | No equity or ETF price history |
+
+The 5 confirmed discoveries are associations, not causal claims: USD vs oil (contemporaneous and lag 1), VIX vs USD (lags 0 and 1), VIX vs oil (lag 0), and oil vs USD (lag 1). The VIX vs USD in-sample r is 0.26 (n = 2,360) and the holdout r is 0.18 (n = 2,840). An independent numpy recomputation matched these values, and two runs gave identical output.
+
+Design rules, enforced in code and tests:
+
+- Transforms (differences, log changes) are applied before the join, so no series is aligned with a value it could not have known.
+- Every test in the run is in one multiple-testing family (Benjamini-Hochberg across pair and lag combinations). Discovery is only reported when it survives the holdout.
+- Results are labelled as associations. Each carries sample size, confidence interval and caveats. Small-sample and sign-instability warnings are on the record.
+- Regime output carries a warning when it uses future data.
+- Blocked analyses record their reason. Nothing is filled with placeholder values.
+
+Tests: 98 passed. The research integration tests run against PostgreSQL: empty database records every analysis as blocked, run records are listed and served, and the relationship filter reaches the database.
+
+Known limits for Phase 4: no equity or ETF prices, so sector, index and event-study work cannot run yet (K9). The HY OAS series starts in 2023 (FRED), which limits its pairs and the regime window. The HMM is not a real-time signal. Independent review of the research logic was not available, so self-review plus tests and the numpy recomputation are the only checks.
 
 ## Phase 3 result
 
@@ -92,6 +124,9 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K6 | Provider licence terms unverified | Redistribution limits unknown | Verify each provider before relying on it commercially |
 | K7 | SEC requests need a real contact address in the User-Agent | Set `MIA_CONTACT_EMAIL` in `.env` (gitignored) | Operator-supplied address |
 | K8 | Licensed data (options, futures, news, intraday, delisted history) not purchased | Coverage gaps, labelled rather than filled | Written evaluation before purchase (see `docs/PROVIDERS.md`) |
+| K9 | No equity or ETF price history stored (Alpaca keys absent; Stooq, Yahoo excluded, GDELT unusable) | Blocks equity and sector analyses, technical analysis, event studies | Create Alpaca keys (K5), or complete a licence evaluation for a price vendor |
+| K10 | FRED gold series withdrawn (404); no TIPS data ingested | Gold vs real rates blocked | Add a TIPS real-yield source; check a gold source's licence |
+| K11 | FRED HY OAS series begins 2023 | Short window for HY pairs and regimes | Accept the limit, or a longer licensed series |
 
 ## Dependencies on decisions outside the code
 

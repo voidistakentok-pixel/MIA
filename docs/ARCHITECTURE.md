@@ -88,9 +88,9 @@ market-intelligence-ai/
 |---|---|---|
 | 0 | Architecture, repo map, dependency list, task board, technical decisions | Done (this document set) |
 | 1 | Python project, PostgreSQL, DuckDB, Parquet lake, FastAPI, Compose file, logging, config, migrations, tests | Done locally. Compose not run (no Docker) |
-| 2 | Provider framework, SEC, FRED/ALFRED, Treasury, CFTC, first market-price provider, quality monitor | Next |
-| 3 | OHLCV storage, corporate actions, identifiers, index membership, delisted support, historical explorer API | |
-| 4 | Technical analysis, statistics, pattern discovery, regimes, cross-asset, event studies | |
+| 2 | Provider framework, SEC, FRED/ALFRED, Treasury, CFTC, first market-price provider, quality monitor | Done (FRED and Alpaca keyed, not run) |
+| 3 | OHLCV storage, corporate actions, identifiers, index membership, delisted support, historical explorer API | Done (no equity price data loaded yet, K9) |
+| 4 | Technical analysis, statistics, pattern discovery, regimes, cross-asset, event studies | Done. Equity-dependent parts blocked (K9) |
 | 5 | Financial statements, company fundamentals, macro intelligence | |
 | 6 | News and event intelligence, pgvector retrieval | |
 | 7 | Baseline models, registry, walk-forward evaluation, uncertainty | |
