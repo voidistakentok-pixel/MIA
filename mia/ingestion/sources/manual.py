@@ -1,6 +1,6 @@
-"""User-supplied CSV files for corporate actions and index membership.
+"""User-supplied CSV files for daily prices, corporate actions and index membership.
 
-No free, licence-clear, machine-readable feed covers either dataset for every listing, so these
+No free, licence-clear, machine-readable feed covers these datasets for every listing, so these
 adapters read files the user already holds. ``--targets`` names the CSV files to load. The raw
 bytes are stored like any other payload, so a run can be replayed without the original file.
 
@@ -27,9 +27,11 @@ from mia.ingestion.types import (
     MembershipRecord,
     ParseContext,
     ParseResult,
+    PriceBar,
     StoredPayload,
 )
 
+PRICES_HEADER = ("symbol", "price_date", "open", "high", "low", "close")
 ACTIONS_HEADER = ("symbol", "action_type", "ex_date")
 MEMBERSHIP_HEADER = ("index_symbol", "member_symbol", "member_from")
 
@@ -175,6 +177,52 @@ class ManualIndexMembership(_ManualCsv):
                         member_symbol=member_symbol,
                         member_from=member_from,
                         member_to=member_to,
+                        first_available=ctx.ingested_at,
+                    )
+                )
+        return result
+
+
+@registry.register
+class ManualDailyPrices(_ManualCsv):
+    """Unadjusted daily bars. Columns: symbol, price_date, open, high, low, close, volume."""
+
+    code: ClassVar[str] = "MANUAL_PRICES"
+    name: ClassVar[str] = "User-supplied daily prices (CSV)"
+    header: ClassVar[tuple[str, ...]] = PRICES_HEADER
+
+    def parse(self, payloads: list[StoredPayload], ctx: ParseContext) -> ParseResult:
+        result = ParseResult()
+        for payload in payloads:
+            for line, row in self._rows(payload):
+                where = f"{payload.url} line {line}"
+                symbol = row.get("symbol", "").upper()
+                if not symbol:
+                    raise IngestionError(f"{where}: symbol is empty")
+                price_date = _date(row.get("price_date", ""), "price_date", where)
+                prices = {
+                    name: _decimal(row.get(name, ""), name, where)
+                    for name in ("open", "high", "low", "close")
+                }
+                if any(value is None for value in prices.values()):
+                    raise IngestionError(f"{where}: open, high, low and close are required")
+                if any(value <= 0 for value in prices.values()):  # type: ignore[operator]
+                    raise IngestionError(f"{where}: prices must be greater than zero")
+                o, h, lo, c = (prices[k] for k in ("open", "high", "low", "close"))
+                if not (lo <= min(o, c) and h >= max(o, c) and lo <= h):  # type: ignore[operator]
+                    raise IngestionError(f"{where}: OHLC values are inconsistent")
+                volume = _decimal(row.get("volume", ""), "volume", where)
+                if volume is not None and volume < 0:
+                    raise IngestionError(f"{where}: volume must not be negative")
+                result.prices.append(
+                    PriceBar(
+                        symbol=symbol,
+                        price_date=price_date,
+                        open=o,  # type: ignore[arg-type]
+                        high=h,  # type: ignore[arg-type]
+                        low=lo,  # type: ignore[arg-type]
+                        close=c,  # type: ignore[arg-type]
+                        volume=volume,
                         first_available=ctx.ingested_at,
                     )
                 )

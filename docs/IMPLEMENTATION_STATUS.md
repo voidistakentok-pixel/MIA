@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: Phase 2 complete for the sources with credentials-free access. This file is the task board. Update it when a task changes state.
+Last updated: Phase 3 complete (historical market engine and explorer API). Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
 
 ## Task board
 
@@ -28,7 +28,32 @@ Last updated: Phase 2 complete for the sources with credentials-free access. Thi
 | P2-6 | First market-price provider (Alpaca daily bars) | 2 | Written, **not run** (needs Alpaca keys) | `mia/ingestion/sources/alpaca.py` |
 | P2-7 | Data quality checks table and monitor | 2 | Done | `mia/ingestion/quality.py` |
 | P2-8 | CLI: `mia sources`, `ingest`, `replay`, `runs` | 2 | Done | `mia/cli.py` |
-| P3+ | Phases 3-11 | 3-11 | Not started | see `docs/ARCHITECTURE.md` section 6 |
+| P3-1 | Market tables: OHLCV, corporate actions, asset identifiers, index membership, feature definitions, migrations `0003` and `0004` | 3 | Done | `mia/db/models.py`, `database/migrations/versions/0003_market_engine.py`, `0004_versioned_actions.py` |
+| P3-2 | Market writer: bitemporal prices, actions and memberships | 3 | Done | `mia/ingestion/market_writer.py`, `runner.py` |
+| P3-3 | User-supplied CSV adapters (prices, actions, index membership) | 3 | Done (no real files loaded yet) | `mia/ingestion/sources/manual.py` |
+| P3-4 | Adjustment (split and cash dividend, Float64 on read) and features (10 specs) | 3 | Done | `mia/market/adjust.py`, `mia/market/features.py` |
+| P3-5 | Explorer API: listings, prices, actions, features, index members, coverage | 3 | Done | `mia/api/explorer.py`, `mia/market/queries.py` |
+| P3-6 | Alpaca daily bars | 3 | Written, **not run** (needs Alpaca keys) | `mia/ingestion/sources/alpaca.py` |
+| P4+ | Phases 4-11 | 4-11 | Not started | see `docs/ARCHITECTURE.md` section 6 |
+
+## Phase 3 result
+
+The explorer works end to end on the recorded fixtures and the integration database. No real price history is loaded yet: Alpaca needs keys (K5), and the free sources tried (Stooq, Yahoo chart, GDELT) were unusable. Explorer responses report the source explicitly and return 409 when several sources would be mixed silently.
+
+Design rules, enforced in code and tests:
+
+- Prices are stored raw and adjusted on read, so changing an adjustment rule never rewrites stored bars.
+- Features are computed on read and never stored.
+- Knowledge time: `first_available = max(source publication, ingested_at)`. `as_of` returns what was known at that time.
+- Several sources with no explicit choice: 409. Conflicting actions when adjusting: 409. Ranges over 20,000 rows: 422.
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `uv run --extra dev ruff check .` | All checks passed |
+| Format | `uv run --extra dev ruff format --check .` | All files formatted |
+| Tests | `MIA_TEST_DATABASE_URL=…/mia_test uv run --extra dev pytest -q` | 82 passed (unit: market math, explorer validation; integration: writer, manual sources, explorer against PostgreSQL) |
+
+Known limits for Phase 3: overlapping index membership intervals are not resolved; the explorer has no UI (JSON API only); options, futures, news, intraday and delisted price history are not purchased (K8).
 
 ## Phase 2 live data (dev database `mia`)
 
@@ -60,7 +85,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | # | Problem | Impact | Plan |
 |---|---|---|---|
 | K1 | `docker-compose.yml` not executed (Docker not installed) | Compose setup unverified | Install Docker Desktop and run `docker compose up -d`; re-test readiness |
-| K2 | Identifier uniqueness allows duplicates when `valid_from` is NULL | Duplicate identifier rows possible | Address when identifier loading starts (Phase 3) |
+| K2 | ~~Identifier uniqueness allows duplicates when `valid_from` is NULL~~ | Closed in Phase 3: `NULLS NOT DISTINCT` constraints | None |
 | K3 | Starlette warns that `httpx` with TestClient is deprecated | Test warning only | Upgrade or pin when dependencies are next updated |
 | K4 | Port 8765 is held by an unrelated process on this machine | Not used by this project. Port 8766 used for live checks | None needed. Do not kill the process |
 | K5 | FRED, Alpaca and Nasdaq Data Link keys absent | FRED and Alpaca adapters are written but not run; no Nasdaq data | Operator creates accounts; set `MIA_FRED_API_KEY`, `MIA_ALPACA_KEY_ID`, `MIA_ALPACA_SECRET_KEY` in `.env` |
