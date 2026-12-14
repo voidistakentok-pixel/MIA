@@ -1,0 +1,363 @@
+{
+ "cik": 320193,
+ "entityName": "Apple Inc.",
+ "facts": {
+  "us-gaap": {
+   "Revenues": {
+    "label": "Revenues",
+    "description": "Amount of revenue recognized from goods sold, services rendered, insurance premiums, or other activities that constitute an earning process. Includes, but is not limited to, investment and interest income before deduction of interest expense when recognized as a component of revenue, and sales and trading gain (loss).",
+    "units": {
+     "USD": [
+      {
+       "start": "2017-07-02",
+       "end": "2017-09-30",
+       "val": 52579000000,
+       "accn": "0000320193-18-000145",
+       "fy": 2018,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2018-11-05",
+       "frame": "CY2017Q3"
+      },
+      {
+       "start": "2017-10-01",
+       "end": "2017-12-30",
+       "val": 88293000000,
+       "accn": "0000320193-18-000145",
+       "fy": 2018,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2018-11-05",
+       "frame": "CY2017Q4"
+      },
+      {
+       "start": "2017-12-31",
+       "end": "2018-03-31",
+       "val": 61137000000,
+       "accn": "0000320193-18-000145",
+       "fy": 2018,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2018-11-05",
+       "frame": "CY2018Q1"
+      },
+      {
+       "start": "2018-04-01",
+       "end": "2018-06-30",
+       "val": 53265000000,
+       "accn": "0000320193-18-000145",
+       "fy": 2018,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2018-11-05",
+       "frame": "CY2018Q2"
+      },
+      {
+       "start": "2017-10-01",
+       "end": "2018-09-29",
+       "val": 265595000000,
+       "accn": "0000320193-18-000145",
+       "fy": 2018,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2018-11-05",
+       "frame": "CY2018"
+      },
+      {
+       "start": "2018-07-01",
+       "end": "2018-09-29",
+       "val": 62900000000,
+       "accn": "0000320193-18-000145",
+       "fy": 2018,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2018-11-05",
+       "frame": "CY2018Q3"
+      }
+     ]
+    }
+   },
+   "NetIncomeLoss": {
+    "label": "Net Income (Loss) Attributable to Parent",
+    "description": "The portion of profit or loss for the period, net of income taxes, which is attributable to the parent.",
+    "units": {
+     "USD": [
+      {
+       "start": "2025-09-28",
+       "end": "2025-12-27",
+       "val": 42097000000,
+       "accn": "0000320193-26-000006",
+       "fy": 2026,
+       "fp": "Q1",
+       "form": "10-Q",
+       "filed": "2026-01-30",
+       "frame": "CY2025Q4"
+      },
+      {
+       "start": "2025-09-28",
+       "end": "2026-03-28",
+       "val": 71675000000,
+       "accn": "0000320193-26-000013",
+       "fy": 2026,
+       "fp": "Q2",
+       "form": "10-Q",
+       "filed": "2026-05-01"
+      },
+      {
+       "start": "2025-12-28",
+       "end": "2026-03-28",
+       "val": 29578000000,
+       "accn": "0000320193-26-000013",
+       "fy": 2026,
+       "fp": "Q2",
+       "form": "10-Q",
+       "filed": "2026-05-01",
+       "frame": "CY2026Q1"
+      },
+      {
+       "start": "2025-09-28",
+       "end": "2026-06-27",
+       "val": 101464000000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31"
+      },
+      {
+       "start": "2026-03-29",
+       "end": "2026-06-27",
+       "val": 29789000000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31",
+       "frame": "CY2026Q2"
+      },
+      {
+       "start": "2025-09-28",
+       "end": "2026-09-26",
+       "val": 132175000000,
+       "accn": "0000320193-26-000026",
+       "fy": 2026,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2026-11-03",
+       "frame": "CY2026"
+      }
+     ]
+    }
+   },
+   "Assets": {
+    "label": "Assets",
+    "description": "Sum of the carrying amounts as of the balance sheet date of all assets that are recognized. Assets are probable future economic benefits obtained or controlled by an entity as a result of past transactions or events.",
+    "units": {
+     "USD": [
+      {
+       "end": "2025-09-27",
+       "val": 359241000000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31"
+      },
+      {
+       "end": "2025-09-27",
+       "val": 359241000000,
+       "accn": "0000320193-26-000026",
+       "fy": 2026,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2026-11-03",
+       "frame": "CY2025Q3I"
+      },
+      {
+       "end": "2025-12-27",
+       "val": 379297000000,
+       "accn": "0000320193-26-000006",
+       "fy": 2026,
+       "fp": "Q1",
+       "form": "10-Q",
+       "filed": "2026-01-30",
+       "frame": "CY2025Q4I"
+      },
+      {
+       "end": "2026-03-28",
+       "val": 371082000000,
+       "accn": "0000320193-26-000013",
+       "fy": 2026,
+       "fp": "Q2",
+       "form": "10-Q",
+       "filed": "2026-05-01",
+       "frame": "CY2026Q1I"
+      },
+      {
+       "end": "2026-06-27",
+       "val": 383266000000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31",
+       "frame": "CY2026Q2I"
+      },
+      {
+       "end": "2026-09-26",
+       "val": 404548000000,
+       "accn": "0000320193-26-000026",
+       "fy": 2026,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2026-11-03",
+       "frame": "CY2026Q3I"
+      }
+     ]
+    }
+   },
+   "RevenueFromContractWithCustomerExcludingAssessedTax": {
+    "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+    "description": "Amount, excluding tax collected from customer, of revenue from satisfaction of performance obligation by transferring promised good or service to customer. Tax collected from customer is tax assessed by governmental authority that is both imposed on and concurrent with specific revenue-producing transaction, including, but not limited to, sales, use, value added and excise.",
+    "units": {
+     "USD": [
+      {
+       "start": "2025-09-28",
+       "end": "2025-12-27",
+       "val": 143756000000,
+       "accn": "0000320193-26-000006",
+       "fy": 2026,
+       "fp": "Q1",
+       "form": "10-Q",
+       "filed": "2026-01-30",
+       "frame": "CY2025Q4"
+      },
+      {
+       "start": "2025-09-28",
+       "end": "2026-03-28",
+       "val": 254940000000,
+       "accn": "0000320193-26-000013",
+       "fy": 2026,
+       "fp": "Q2",
+       "form": "10-Q",
+       "filed": "2026-05-01"
+      },
+      {
+       "start": "2025-12-28",
+       "end": "2026-03-28",
+       "val": 111184000000,
+       "accn": "0000320193-26-000013",
+       "fy": 2026,
+       "fp": "Q2",
+       "form": "10-Q",
+       "filed": "2026-05-01",
+       "frame": "CY2026Q1"
+      },
+      {
+       "start": "2025-09-28",
+       "end": "2026-06-27",
+       "val": 364357000000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31"
+      },
+      {
+       "start": "2026-03-29",
+       "end": "2026-06-27",
+       "val": 109417000000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31",
+       "frame": "CY2026Q2"
+      },
+      {
+       "start": "2025-09-28",
+       "end": "2026-09-26",
+       "val": 478834000000,
+       "accn": "0000320193-26-000026",
+       "fy": 2026,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2026-11-03",
+       "frame": "CY2026"
+      }
+     ]
+    }
+   }
+  },
+  "dei": {
+   "EntityCommonStockSharesOutstanding": {
+    "label": "Entity Common Stock, Shares Outstanding",
+    "description": "Indicate number of shares or other units outstanding of each of registrant's classes of capital or common stock or other ownership interests, if and as stated on cover of related periodic report. Where multiple classes or units exist define each class/interest by adding class of stock items such as Common Class A [Member], Common Class B [Member] or Partnership Interest [Member] onto the Instrument [Domain] of the Entity Listings, Instrument.",
+    "units": {
+     "shares": [
+      {
+       "end": "2025-07-18",
+       "val": 14840390000,
+       "accn": "0000320193-25-000073",
+       "fy": 2025,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2025-08-01",
+       "frame": "CY2025Q2I"
+      },
+      {
+       "end": "2025-10-17",
+       "val": 14776353000,
+       "accn": "0000320193-25-000079",
+       "fy": 2025,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2025-10-31",
+       "frame": "CY2025Q3I"
+      },
+      {
+       "end": "2026-01-16",
+       "val": 14681140000,
+       "accn": "0000320193-26-000006",
+       "fy": 2026,
+       "fp": "Q1",
+       "form": "10-Q",
+       "filed": "2026-01-30",
+       "frame": "CY2025Q4I"
+      },
+      {
+       "end": "2026-04-17",
+       "val": 14687356000,
+       "accn": "0000320193-26-000013",
+       "fy": 2026,
+       "fp": "Q2",
+       "form": "10-Q",
+       "filed": "2026-05-01",
+       "frame": "CY2026Q1I"
+      },
+      {
+       "end": "2026-07-17",
+       "val": 14594180000,
+       "accn": "0000320193-26-000020",
+       "fy": 2026,
+       "fp": "Q3",
+       "form": "10-Q",
+       "filed": "2026-07-31",
+       "frame": "CY2026Q2I"
+      },
+      {
+       "end": "2026-10-23",
+       "val": 14532182000,
+       "accn": "0000320193-26-000026",
+       "fy": 2026,
+       "fp": "FY",
+       "form": "10-K",
+       "filed": "2026-11-03",
+       "frame": "CY2026Q3I"
+      }
+     ]
+    }
+   }
+  }
+ }
+}
