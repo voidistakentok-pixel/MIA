@@ -645,3 +645,97 @@ class Forecast(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+AGENT_RUN_STATUSES = ("running", "completed", "partial", "failed")
+AGENT_OUTPUT_STATUSES = ("completed", "blocked", "failed", "timed_out")
+REPORT_KINDS = ("agent_answer", "autonomous_run")
+
+
+class AgentRun(Base, TimestampMixin):
+    """One question answered by the agent roster. ``known_at`` is the origin: only evidence first
+    available at or before it is visible to any agent in the run."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint(_in_list("status", AGENT_RUN_STATUSES), name="status"),
+        Index("ix_agent_runs_started_at", "started_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    question: Mapped[str] = mapped_column(Text)
+    trigger: Mapped[str] = mapped_column(String(16), default="request", server_default="request")
+    event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    topics: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    selected_agents: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    status: Mapped[str] = mapped_column(String(16))
+    known_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rounds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    trace: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentOutput(Base, TimestampMixin):
+    """What one agent produced in one round of a run. Claims cite evidence keys only."""
+
+    __tablename__ = "agent_outputs"
+    __table_args__ = (
+        UniqueConstraint("run_id", "agent_code", "round", name="uq_agent_outputs_run"),
+        CheckConstraint(_in_list("status", AGENT_OUTPUT_STATUSES), name="status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="CASCADE"), index=True
+    )
+    agent_code: Mapped[str] = mapped_column(String(48))
+    round: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    claims: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    gaps: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    evidence_requests: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
+    evidence_used: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    log: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class ResearchReport(Base, TimestampMixin):
+    """A written report. ``agent_answer`` reports come from ``mia agents ask``; ``autonomous_run``
+    reports come from the Phase 9 research loop. Reports are never edited after creation."""
+
+    __tablename__ = "research_reports"
+    __table_args__ = (
+        CheckConstraint(_in_list("kind", REPORT_KINDS), name="kind"),
+        Index("ix_research_reports_run_id", "run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(24))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    title: Mapped[str] = mapped_column(String(512))
+    answer: Mapped[str] = mapped_column(Text)
+    body: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class ResearchMemory(Base, TimestampMixin):
+    """Remembered past research. Recall is context only: a memory is never evidence for a new
+    claim and always carries the report it came from."""
+
+    __tablename__ = "research_memory"
+    __table_args__ = (Index("ix_research_memory_topics", "topics", postgresql_using="gin"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("research_reports.id", ondelete="CASCADE"), unique=True
+    )
+    question: Mapped[str] = mapped_column(Text)
+    topics: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    answer: Mapped[str] = mapped_column(Text)
+    evidence_keys: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    known_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

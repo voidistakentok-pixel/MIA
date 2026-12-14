@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 import mia.ingestion.sources  # noqa: F401  (registers every adapter)
+from mia.agents.orchestrator import get_run, list_runs, run_question
 from mia.config import Settings, get_settings
 from mia.db.models import AssetRelationship, DataSourceRegistry, ForecastModel, IngestionRun
 from mia.db.session import create_engine, create_session_factory
@@ -194,6 +195,31 @@ async def _cmd_research(settings: Settings, engine: AsyncEngine, args: argparse.
     )
 
 
+async def _cmd_agents(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
+    sessions = create_session_factory(engine)
+    if args.action == "ask":
+        known_at = datetime.fromisoformat(args.known_at) if args.known_at else None
+        result = await run_question(sessions, args.question, known_at=known_at, trigger="cli")
+        _emit(
+            {
+                "run_id": str(result.run_id),
+                "status": result.status,
+                "answer": result.answer,
+                "report_id": str(result.report_id) if result.report_id else None,
+            }
+        )
+        return
+    if args.action == "list":
+        _emit(await list_runs(sessions, args.limit))
+        return
+    if not args.question:
+        raise SystemExit("error: agents show needs a run_id")
+    record = await get_run(sessions, uuid.UUID(args.question))
+    if record is None:
+        raise SystemExit(f"error: no agent run {args.question}")
+    _emit(record)
+
+
 def _date(text: str) -> date:
     try:
         return date.fromisoformat(text)
@@ -228,6 +254,12 @@ def build_parser() -> argparse.ArgumentParser:
     forecast = sub.add_parser("forecast", help="run the forecasting laboratory or list its runs")
     forecast.add_argument("action", choices=["run", "list"])
     forecast.add_argument("--limit", type=int, default=20)
+
+    agents = sub.add_parser("agents", help="ask the agent roster, or list and show its runs")
+    agents.add_argument("action", choices=["ask", "list", "show"])
+    agents.add_argument("question", nargs="?", help="for ask: the question; for show: a run_id")
+    agents.add_argument("--known-at", default=None, help="ISO timestamp; default is now")
+    agents.add_argument("--limit", type=int, default=20)
     return parser
 
 
@@ -238,6 +270,7 @@ _COMMANDS = {
     "runs": _cmd_runs,
     "research": _cmd_research,
     "forecast": _cmd_forecast,
+    "agents": _cmd_agents,
 }
 
 
