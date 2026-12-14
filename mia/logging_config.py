@@ -37,3 +37,6 @@ def configure_logging(
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level.upper())
+    # httpx logs full request URLs at INFO, which would print API keys in query strings.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)

@@ -65,6 +65,7 @@ def _settings(tmp_path, **overrides) -> Settings:
         "_env_file": None,
         "database_url": "postgresql+psycopg://u:p@127.0.0.1:1/none",
         "data_dir": tmp_path / "data",
+        "contact_email": "",
     }
     base.update(overrides)
     return Settings(**base)

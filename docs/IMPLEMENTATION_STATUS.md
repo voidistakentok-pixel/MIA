@@ -22,10 +22,10 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P2-1 | Provider adapter framework (rate limits, retries, raw store, replay) | 2 | Done | `mia/ingestion/base.py`, `http.py`, `raw_store.py`, `runner.py` |
 | P2-2 | Bitemporal observation tables, writer, migration `0002` | 2 | Done | `mia/bitemporal.py`, `mia/ingestion/writer.py`, `database/migrations/versions/0002_ingestion.py` |
 | P2-3 | SEC EDGAR company facts adapter | 2 | Done (live) | `mia/ingestion/sources/sec.py` |
-| P2-4 | FRED and ALFRED adapter | 2 | Written, **not run** (needs `MIA_FRED_API_KEY`) | `mia/ingestion/sources/fred.py` |
+| P2-4 | FRED and ALFRED adapter | 2 | Done (live). Vintage requests are windowed to stay under FRED's 2,000-vintage limit | `mia/ingestion/sources/fred.py` |
 | P2-5 | US Treasury yield curve and CFTC TFF adapters | 2 | Done (live) | `mia/ingestion/sources/treasury.py`, `cftc.py` |
 | P2-5b | BLS CPI, payrolls, unemployment adapter | 2 | Done (live) | `mia/ingestion/sources/bls.py` |
-| P2-6 | First market-price provider (Alpaca daily bars) | 2 | Written, **not run** (needs Alpaca keys) | `mia/ingestion/sources/alpaca.py` |
+| P2-6 | First market-price provider (Alpaca daily bars) | 2 | Done (live: SPY, AAPL, MSFT) | `mia/ingestion/sources/alpaca.py` |
 | P2-7 | Data quality checks table and monitor | 2 | Done | `mia/ingestion/quality.py` |
 | P2-8 | CLI: `mia sources`, `ingest`, `replay`, `runs` | 2 | Done | `mia/cli.py` |
 | P3-1 | Market tables: OHLCV, corporate actions, asset identifiers, index membership, feature definitions, migrations `0003` and `0004` | 3 | Done | `mia/db/models.py`, `database/migrations/versions/0003_market_engine.py`, `0004_versioned_actions.py` |
@@ -33,7 +33,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P3-3 | User-supplied CSV adapters (prices, actions, index membership) | 3 | Done (no real files loaded yet) | `mia/ingestion/sources/manual.py` |
 | P3-4 | Adjustment (split and cash dividend, Float64 on read) and features (10 specs) | 3 | Done | `mia/market/adjust.py`, `mia/market/features.py` |
 | P3-5 | Explorer API: listings, prices, actions, features, index members, coverage | 3 | Done | `mia/api/explorer.py`, `mia/market/queries.py` |
-| P3-6 | Alpaca daily bars | 3 | Written, **not run** (needs Alpaca keys) | `mia/ingestion/sources/alpaca.py` |
+| P3-6 | Alpaca daily bars | 3 | Done (live) | `mia/ingestion/sources/alpaca.py` |
 | P4-1 | Migration `0005`: research tables (runs, relationships, regimes) | 4 | Done | `database/migrations/versions/0005_research_outputs.py`, `mia/db/models.py` |
 | P4-2 | Cross-asset association tests: Pearson, Spearman, partial correlation, mutual information, lead-lag, rolling correlation, HAC OLS | 4 | Done (4 of 11 blocked: no equity or TIPS data) | `mia/research/cross_asset.py`, `stats.py` |
 | P4-3 | Pattern discovery: in-sample search, holdout confirmation, BH correction across all tests | 4 | Done | `mia/research/discovery.py`, `multiple_testing.py` |
@@ -53,7 +53,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
 | P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done (`0544f77`) | `scripts/audit_dependencies.sh` |
 | P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run as UID 10001 (K1 closed) | `Dockerfile`, `.dockerignore` |
-| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Blocked on credentials and licences (K5, K8) | see `docs/PROVIDERS.md` |
+| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Cloud deployment needs a chosen provider and its credentials (K8) | see `docs/PROVIDERS.md` |
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
 | P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/app.js` |
 | P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
@@ -77,7 +77,7 @@ Known limits for Phase 12: one scheduler process per host is assumed. Rate limit
 
 ## Phases 5 to 11 result
 
-All 13 registry sources are `implemented`: 10 public and 3 user-supplied CSV. FRED with an API key and Alpaca have adapter tests on recorded fixtures but have not run live (K5). No equity or index data exists in the database (K9). The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
+All 13 registry sources are `implemented`: 10 public and 3 user-supplied CSV. The keyed FRED adapter and Alpaca have run live. Alpaca holds daily bars for SPY, AAPL and MSFT only. No equity or index data exists in the database (K9). The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
 
 Autonomous run `073a7ab4-b585-4839-aeb1-d50d8065fd2b` produced 4 Validated hypotheses. The holdout test is uncontrolled. Each Validated result also has a controlled holdout, which is the partial correlation after removing the daily VIX change. The control is reported, not gating, by design (`mia/research/autonomous/engine.py`).
 
@@ -122,7 +122,7 @@ Known limits for Phase 4: no equity or ETF prices, so sector, index and event-st
 
 ## Phase 3 result
 
-The explorer works end to end on the recorded fixtures and the integration database. No real price history is loaded yet: Alpaca needs keys (K5), and the free sources tried (Stooq, Yahoo chart, GDELT) were unusable. Explorer responses report the source explicitly and return 409 when several sources would be mixed silently.
+The explorer works end to end on the recorded fixtures and the integration database. Real price history is limited to SPY, AAPL and MSFT daily bars from Alpaca (IEX feed). The free sources tried (Stooq, Yahoo chart, GDELT) were unusable. Explorer responses report the source explicitly and return 409 when several sources would be mixed silently.
 
 Design rules, enforced in code and tests:
 
@@ -172,11 +172,11 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K2 | ~~Identifier uniqueness allows duplicates when `valid_from` is NULL~~ | Closed in Phase 3: `NULLS NOT DISTINCT` constraints | None |
 | K3 | Starlette warns that `httpx` with TestClient is deprecated | Test warning only | Upgrade or pin when dependencies are next updated |
 | K4 | Port 8765 is held by an unrelated process on this machine | Not used by this project. Port 8766 used for live checks | None needed. Do not kill the process |
-| K5 | FRED, Alpaca and Nasdaq Data Link keys absent | FRED and Alpaca adapters are written but not run; no Nasdaq data | Operator creates accounts; set `MIA_FRED_API_KEY`, `MIA_ALPACA_KEY_ID`, `MIA_ALPACA_SECRET_KEY` in `.env` |
+| K5 | FRED and Alpaca keys were supplied in chat; no Nasdaq Data Link key | Nasdaq Data Link data unavailable. The supplied keys were used and are stored only in the git-ignored `.env` | Rotate the FRED and Alpaca keys, since they were pasted in chat. Create a Nasdaq Data Link key only if that source is wanted |
 | K6 | Provider licence terms unverified | Redistribution limits unknown | Verify each provider before relying on it commercially |
 | K7 | SEC requests need a real contact address in the User-Agent | Set `MIA_CONTACT_EMAIL` in `.env` (gitignored) | Operator-supplied address |
 | K8 | Licensed data (options, futures, news, intraday, delisted history) not purchased | Coverage gaps, labelled rather than filled | Written evaluation before purchase (see `docs/PROVIDERS.md`) |
-| K9 | No equity or ETF price history stored (Alpaca keys absent; Stooq, Yahoo excluded, GDELT unusable) | Blocks equity and sector analyses, technical analysis, event studies | Create Alpaca keys (K5), or complete a licence evaluation for a price vendor |
+| K9 | Only SPY, AAPL and MSFT daily bars stored; no index, sector ETF or wider equity history (Stooq, Yahoo excluded, GDELT unusable) | Sector analyses and a wider universe are blocked. Technical and event-study runs are not part of the panel run | Extend the Alpaca symbol list, or complete a licence evaluation for a price vendor |
 | K10 | FRED gold series withdrawn (404); no TIPS data ingested | Gold vs real rates blocked | Add a TIPS real-yield source; check a gold source's licence |
 | K11 | FRED HY OAS series begins 2023 | Short window for HY pairs and regimes | Accept the limit, or a longer licensed series |
 | K12 | Validated `FRED.DCOILWTICO~FRED.DTWEXBGS@1` has controlled holdout r = -0.027 (n = 2,832, about p = 0.16) | The oil and USD link does not survive the VIX control. The control is reported, not gating | Operator decides whether controlled holdout should gate Validated. Until then, treat the result as unconfirmed |

@@ -1,9 +1,14 @@
 """FRED and ALFRED economic data (requires ``MIA_FRED_API_KEY``).
 
-Uses ``output_type=2`` (observations by real-time period). Each row is one value of one observation
+Uses ``output_type=1`` (observations by real-time period). Each row is one value of one observation
 date, with the ``realtime_start`` on which that value was published. That date is the vintage, so
 the value is known from the following UTC midnight. Rows with the missing-value marker ``.`` are
 skipped.
+
+FRED rejects a real-time window that spans more than 2000 vintages, so the history is requested in
+windows of at most ``VINTAGE_CHUNK`` consecutive vintage dates. A value already in effect at the
+start of a window comes back with that window's start as its ``realtime_start``. The writer treats
+such a repeated value as unchanged, so it is not stored twice.
 """
 
 from __future__ import annotations
@@ -26,7 +31,10 @@ from mia.ingestion.types import (
 )
 
 API_URL = "https://api.stlouisfed.org/fred/series/observations"
+VINTAGE_DATES_URL = "https://api.stlouisfed.org/fred/series/vintagedates"
 PAGE_LIMIT = 100_000
+VINTAGE_PAGE_LIMIT = 10_000
+VINTAGE_CHUNK = 1_000  # FRED rejects real-time windows spanning more than 2000 vintages
 ALL_VINTAGES_START = "1776-07-04"  # FRED's documented lower bound for real-time queries
 ALL_VINTAGES_END = "9999-12-31"
 # FRED series id -> (MIA code suffix, name, unit, frequency)
@@ -35,6 +43,13 @@ DEFAULT_SERIES: dict[str, tuple[str, str, str, str]] = {
     "DGS10": ("DGS10", "Market yield on U.S. Treasury, 10-year, constant maturity", "percent", "D"),
     "DFF": ("DFF", "Effective federal funds rate", "percent", "D"),
     "T10YIE": ("T10YIE", "10-year breakeven inflation rate", "percent", "D"),
+    "CPIAUCSL": (
+        "CPIAUCSL",
+        "Consumer price index, all items, seasonally adjusted",
+        "index 1982-1984=100",
+        "M",
+    ),
+    "UNRATE": ("UNRATE", "Unemployment rate, seasonally adjusted", "percent", "M"),
 }
 
 
@@ -59,37 +74,43 @@ class Fred(SourceAdapter):
         for series_id in self.targets_for(options):
             if series_id not in DEFAULT_SERIES:
                 raise IngestionError(f"unknown FRED series id: {series_id}")
-            offset = 0
-            while True:
-                resp = await http.get(
-                    API_URL,
-                    params={
-                        "series_id": series_id,
-                        "api_key": api_key,
-                        "file_type": "json",
-                        "output_type": "2",
-                        "realtime_start": ALL_VINTAGES_START,
-                        "realtime_end": ALL_VINTAGES_END,
-                        "observation_start": options.start.isoformat(),
-                        "observation_end": options.end.isoformat(),
-                        "limit": str(PAGE_LIMIT),
-                        "offset": str(offset),
-                        "sort_order": "asc",
-                    },
-                )
-                payloads.append(
-                    FetchedPayload(
-                        url=resp.url,
-                        content_type=resp.content_type,
-                        body=resp.body,
-                        meta={"series_id": series_id, "offset": offset},
+            for window_start, window_end in await _vintage_windows(http, series_id, api_key):
+                offset = 0
+                while True:
+                    resp = await http.get(
+                        API_URL,
+                        params={
+                            "series_id": series_id,
+                            "api_key": api_key,
+                            "file_type": "json",
+                            "output_type": "1",
+                            "realtime_start": window_start,
+                            "realtime_end": window_end,
+                            "observation_start": options.start.isoformat(),
+                            "observation_end": options.end.isoformat(),
+                            "limit": str(PAGE_LIMIT),
+                            "offset": str(offset),
+                            "sort_order": "asc",
+                        },
                     )
-                )
-                doc = _load(resp.body, resp.url)
-                count = int(doc.get("count", 0))
-                offset += PAGE_LIMIT
-                if offset >= count:
-                    break
+                    payloads.append(
+                        FetchedPayload(
+                            url=resp.url,
+                            content_type=resp.content_type,
+                            body=resp.body,
+                            meta={
+                                "series_id": series_id,
+                                "offset": offset,
+                                "window_start": window_start,
+                                "window_end": window_end,
+                            },
+                        )
+                    )
+                    doc = _load(resp.body, resp.url)
+                    count = int(doc.get("count", 0))
+                    offset += PAGE_LIMIT
+                    if offset >= count:
+                        break
         return payloads
 
     def parse(self, payloads: list[StoredPayload], ctx: ParseContext) -> ParseResult:
@@ -143,6 +164,44 @@ class Fred(SourceAdapter):
         result.series = sorted(series.values(), key=lambda s: s.code)
         result.observations = observations
         return result
+
+
+async def _vintage_windows(
+    http: HttpFetcher, series_id: str, api_key: str
+) -> list[tuple[str, str]]:
+    """Return ``(realtime_start, realtime_end)`` windows covering every vintage of a series.
+
+    Each window holds at most ``VINTAGE_CHUNK`` consecutive vintage dates. The first window starts
+    at FRED's lower bound so the earliest values keep their own vintage.
+    """
+    vintages: list[str] = []
+    offset = 0
+    while True:
+        resp = await http.get(
+            VINTAGE_DATES_URL,
+            params={
+                "series_id": series_id,
+                "api_key": api_key,
+                "file_type": "json",
+                "limit": str(VINTAGE_PAGE_LIMIT),
+                "offset": str(offset),
+                "sort_order": "asc",
+            },
+        )
+        doc = _load(resp.body, resp.url)
+        vintages.extend(str(v) for v in doc.get("vintage_dates", []))
+        offset += VINTAGE_PAGE_LIMIT
+        if offset >= int(doc.get("count", 0)):
+            break
+    unique = sorted(set(vintages))
+    if not unique:
+        raise IngestionError(f"FRED returned no vintage dates for {series_id}")
+    windows: list[tuple[str, str]] = []
+    for start in range(0, len(unique), VINTAGE_CHUNK):
+        end = unique[min(start + VINTAGE_CHUNK, len(unique)) - 1]
+        window_start = ALL_VINTAGES_START if start == 0 else unique[start]
+        windows.append((window_start, end))
+    return windows
 
 
 def _load(body: bytes, url: str) -> dict[str, Any]:

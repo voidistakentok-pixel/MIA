@@ -63,7 +63,7 @@ def test_window_covers_the_lookback_ending_today():
 
 def test_source_with_missing_credential_is_not_scheduled(tmp_path):
     options = FetchOptions(start=date(2026, 1, 1), end=date(2026, 1, 2))
-    assert not schedulable(_NeedsKey(_settings(tmp_path)), options)
+    assert not schedulable(_NeedsKey(_settings(tmp_path, contact_email="")), options)
     assert schedulable(_NeedsKey(_settings(tmp_path, contact_email="a@b.co")), options)
 
 
