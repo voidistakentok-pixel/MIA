@@ -6,3 +6,5 @@ backups
 **/__pycache__
 tests
 docs
+mia/web/node_modules
+mia/web/dist

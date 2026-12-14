@@ -47,7 +47,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P7-1 | Forecasting lab: purged walk-forward, benchmark-relative gates, HLN Diebold-Mariano with BH, inverse-MSE ensemble with conformal intervals, bitemporal forecast store, API and CLI | 7 | Done (`ebc88e7`) | `mia/forecasting/`, migration `0007` |
 | P8-1 | Agent roster, evidence-bound orchestration, validation, research memory, API | 8 | Done (`73e6c10`) | `mia/agents/`, migration `0008` |
 | P9-1 | Autonomous hypothesis loop: candidate generation, in-sample selection, holdout validation, monitoring | 9 | Done (`a089647`) | `mia/research/autonomous/`, migration `0009` |
-| P10-1 | Read-only dashboard: vanilla JS SPA, text-only rendering, strict CSP, 20 sections | 10 | Done (`507336e`) | `mia/web/`, `mia/api/dashboard.py` |
+| P10-1 | Read-only dashboard: React, TypeScript and Vite app with Plotly charts, text-only rendering, strict CSP, 20 sections | 10 | Done | `mia/web/src/`, `mia/api/dashboard.py` |
 | P11-1 | API key, per-IP rate limits, audit log, security headers on `/api/*` | 11 | Done (`0544f77`) | `mia/api/security.py`, `mia/config.py`, `mia/api/app.py` |
 | P11-2 | Intraday analytics (realized variance, bipower, jump share, time-of-day profile), synthetic bars only | 11 | Done (`0544f77`) | `mia/research/intraday.py` |
 | P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
@@ -55,7 +55,7 @@ Last updated: Phase 12 (scheduled ingestion, `/ws/live` update notices, `/metric
 | P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run as UID 10001 (K1 closed) | `Dockerfile`, `.dockerignore` |
 | P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Not started. Cloud deployment needs a chosen provider and its credentials (K8) | see `docs/PROVIDERS.md` |
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
-| P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/app.js` |
+| P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/src/App.tsx` |
 | P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
 
 ## Phase 12 result
@@ -183,7 +183,6 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K13 | No LLM key; agents run deterministically | Agent text is template-based, not model-written | Add a provider key when available |
 | K14 | Rate limits and the audit log are per process | Multiple workers would each allow the full limit | Run one worker, or add a shared limiter in front |
 | K15 | Backup dump is only checksummed, not encrypted | Dumps hold the full database; protect the backup directory | Encrypt backups at rest before any off-machine copy |
-| K16 | Frontend is vanilla JavaScript, not the React and Plotly stack in the directive | The live channel is WebSocket, but the dashboard is not React | Operator confirms the choice or requests a migration (`docs/ARCHITECTURE.md` section 3) |
 
 ## Dependencies on decisions outside the code
 

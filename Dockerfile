@@ -1,5 +1,14 @@
 # API and scheduler image, one process per container. Used by docker-compose.yml (migrate, api, scheduler).
 # Build: docker build -t mia-api .   Run: docker run --env-file .env -p 127.0.0.1:8000:8000 mia-api
+
+# Stage 1: build the React dashboard (mia/web) into static files served at /app/.
+FROM node:22-slim AS web
+WORKDIR /web
+COPY mia/web/package.json mia/web/package-lock.json ./
+RUN npm ci
+COPY mia/web ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
@@ -11,6 +20,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY alembic.ini ./
 COPY database ./database
 COPY mia ./mia
+COPY --from=web /web/dist ./mia/web/dist
 RUN uv sync --frozen --no-dev
 
 RUN useradd --uid 10001 --no-create-home mia && mkdir -p /app/data && chown mia /app/data

@@ -32,7 +32,8 @@ from mia.db.session import create_engine
 from mia.logging_config import configure_logging
 
 logger = logging.getLogger("mia.api")
-WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+# Built by `npm run build` in mia/web (Vite). Source lives in mia/web/src.
+WEB_DIR = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -66,7 +67,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(agents.router)
     app.include_router(autonomous.router)
     app.include_router(dashboard.router)
-    app.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="dashboard")
+    if WEB_DIR.is_dir():
+        app.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="dashboard")
+    else:
+        logger.warning("dashboard not built", extra={"web_dir": str(WEB_DIR)})
 
     @app.get("/", include_in_schema=False)
     async def root() -> RedirectResponse:

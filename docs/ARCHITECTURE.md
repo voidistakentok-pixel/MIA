@@ -20,7 +20,7 @@ evidence-backed reporting. It never places orders and never executes trades. Cry
 | C. Historical knowledge | Prices, fundamentals, macro, events, news, relationships | Implemented for prices (3), fundamentals and macro (5), events (6). No news archive; no equity prices loaded (K9) |
 | D. Quantitative research | Indicators, pattern discovery, regimes, event studies, forecasts | Implemented: research (4), forecasting (7), autonomous hypotheses (9). Technical analysis and event studies blocked (K9) |
 | E. AI intelligence | Agents that cite stored records and validate each other | Implemented (8), deterministic without an LLM key (K13) |
-| F. User interface | Read-only dashboard with explainable outputs | Implemented as vanilla JS with a strict CSP (10). Deviates from the directive's React and TypeScript list (section 3) |
+| F. User interface | Read-only dashboard with explainable outputs | Implemented as React, TypeScript and Vite with Plotly charts and a strict CSP (10). Live channel over WebSocket (12). See section 3 |
 
 ## 3. Technology decisions
 
@@ -43,11 +43,11 @@ Redis, Grafana, MLflow and OpenTelemetry are deferred until a phase needs them. 
 at `/metrics` through `prometheus_client`, without a Prometheus server. Scheduled ingestion is `mia schedule run`, a
 single process with no queue or broker. Object storage is not built; raw payloads and the lake are local files.
 
-**Frontend deviation.** The directive lists React, TypeScript, Vite or Next.js, Plotly and WebSockets. Phase 10 uses
-vanilla JavaScript with `textContent` rendering and a strict CSP (`script-src 'self'`). Phase 12 adds a WebSocket
-channel, `/ws/live`, that sends only version notices; the page then asks the user to refresh, so no data is pushed.
-The reason for vanilla JavaScript is to avoid a build step and keep the dashboard small and auditable. The operator
-should confirm this choice or ask for a migration. No React or Plotly code exists.
+**Frontend.** The dashboard is a React and TypeScript app in `mia/web/` built with Vite (`npm run build` writes
+`mia/web/dist/`, which the API serves at `/app/`). Charts use Plotly, loaded on first render so the app shell stays
+small. The live channel is `/ws/live` (WebSocket): it sends only version notices, and the page then asks the user to
+refresh, so no data is pushed. Rendering is text-only, and the strict CSP is kept (`script-src 'self'`,
+`style-src 'self' 'unsafe-inline'`). The Docker image builds the frontend in a Node 22 stage.
 Kubernetes and cloud services are deferred to Phase 11.
 
 Layout note: the directive's `apps/` and `services/` tree is replaced by a single `mia/` package.

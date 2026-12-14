@@ -6,27 +6,9 @@
     <meta name="referrer" content="no-referrer" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'" />
     <title>Market Intelligence AI</title>
-    <link rel="stylesheet" href="app.css" />
   </head>
   <body>
-    <a class="skip" href="#view">Skip to content</a>
-    <header class="topbar">
-      <div class="brand">
-        <strong>Market Intelligence AI</strong>
-        <span id="header-status" class="status" role="status">Checking status…</span>
-      </div>
-      <div class="topbar-right">
-        <p class="scope">Research only. No trade execution or advice. Crypto excluded.</p>
-        <div id="auth-slot"></div>
-        <button id="theme" type="button" class="btn">Dark theme</button>
-      </div>
-    </header>
-    <div id="live-banner" class="live-banner" role="status" hidden></div>
-    <div class="layout">
-      <nav id="nav" class="nav" aria-label="Sections"></nav>
-      <main id="view" class="main" tabindex="-1"></main>
-    </div>
-    <script src="app.js"></script>
-    <script src="sections.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

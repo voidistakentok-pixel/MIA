@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .env
+
+# Dashboard build (mia/web): installed packages and Vite output.
+mia/web/node_modules/
+mia/web/dist/
 # Local data lake contents are large and reproducible; keep only the directory marker.
 data/*
 !data/.gitkeep
