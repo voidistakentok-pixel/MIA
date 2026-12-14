@@ -1,5 +1,5 @@
 """Command-line entry point: ``mia sources``, ``mia ingest``, ``mia replay``, ``mia runs``,
-``mia research``.
+``mia research``, ``mia forecast``.
 
 Every command prints JSON to stdout so results can be piped into other tools.
 """
@@ -20,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 import mia.ingestion.sources  # noqa: F401  (registers every adapter)
 from mia.config import Settings, get_settings
-from mia.db.models import AssetRelationship, DataSourceRegistry, IngestionRun
+from mia.db.models import AssetRelationship, DataSourceRegistry, ForecastModel, IngestionRun
 from mia.db.session import create_engine, create_session_factory
+from mia.forecasting.runner import run_forecasting
 from mia.ingestion.base import FetchOptions, SourceAdapter, registry
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.runner import run_live, run_replay
@@ -142,6 +143,31 @@ async def _cmd_runs(settings: Settings, engine: AsyncEngine, args: argparse.Name
     )
 
 
+async def _cmd_forecast(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
+    sessions = create_session_factory(engine)
+    if args.action == "run":
+        _emit(await run_forecasting(sessions, settings))
+        return
+    async with sessions() as s:
+        query = (
+            select(
+                ForecastModel.run_id,
+                func.min(ForecastModel.created_at).label("created_at"),
+                func.count().label("rows"),
+            )
+            .group_by(ForecastModel.run_id)
+            .order_by(func.min(ForecastModel.created_at).desc())
+            .limit(args.limit)
+        )
+        runs = (await s.execute(query)).all()
+    _emit(
+        [
+            {"run_id": str(r.run_id), "created_at": r.created_at, "candidate_rows": r.rows}
+            for r in runs
+        ]
+    )
+
+
 async def _cmd_research(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
     sessions = create_session_factory(engine)
     if args.action == "run":
@@ -198,6 +224,10 @@ def build_parser() -> argparse.ArgumentParser:
     research = sub.add_parser("research", help="run the research laboratory or list its runs")
     research.add_argument("action", choices=["run", "list"])
     research.add_argument("--limit", type=int, default=20)
+
+    forecast = sub.add_parser("forecast", help="run the forecasting laboratory or list its runs")
+    forecast.add_argument("action", choices=["run", "list"])
+    forecast.add_argument("--limit", type=int, default=20)
     return parser
 
 
@@ -207,6 +237,7 @@ _COMMANDS = {
     "replay": _cmd_replay,
     "runs": _cmd_runs,
     "research": _cmd_research,
+    "forecast": _cmd_forecast,
 }
 
 

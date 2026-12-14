@@ -558,3 +558,90 @@ class AssetRelationship(Base, TimestampMixin):
     p_value: Mapped[float | None] = mapped_column(Double, nullable=True)
     q_value: Mapped[float | None] = mapped_column(Double, nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+FORECAST_STATUSES = ("benchmark", "passed", "failed", "not_evaluated")
+FORECAST_SPLITS = ("development", "holdout", "full")
+
+
+class ForecastModel(Base, TimestampMixin):
+    """One candidate model for one forecasting target in one run. ``status`` is set by the
+    promotion gates in ``mia.forecasting``; a failed candidate stays in the table with its
+    reasons."""
+
+    __tablename__ = "forecast_models"
+    __table_args__ = (
+        UniqueConstraint("run_id", "target_code", "model_code", name="uq_forecast_models_run"),
+        CheckConstraint(_in_list("status", FORECAST_STATUSES), name="status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    target_code: Mapped[str] = mapped_column(String(64))
+    model_code: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    is_benchmark: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String(16))
+    description: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class ForecastEvaluation(Base, TimestampMixin):
+    """Out-of-sample scores of one model on one split of one target. Rows of a run are immutable."""
+
+    __tablename__ = "forecast_evaluations"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "target_code", "model_code", "split", name="uq_forecast_evaluations_run"
+        ),
+        CheckConstraint(_in_list("split", FORECAST_SPLITS), name="split"),
+        CheckConstraint("n >= 0", name="n_non_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    target_code: Mapped[str] = mapped_column(String(64))
+    model_code: Mapped[str] = mapped_column(String(32))
+    split: Mapped[str] = mapped_column(String(12))
+    n: Mapped[int] = mapped_column(Integer)
+    mse: Mapped[float | None] = mapped_column(Double, nullable=True)
+    mae: Mapped[float | None] = mapped_column(Double, nullable=True)
+    benchmark_mse: Mapped[float | None] = mapped_column(Double, nullable=True)
+    skill: Mapped[float | None] = mapped_column(Double, nullable=True)
+    dm_stat: Mapped[float | None] = mapped_column(Double, nullable=True)
+    dm_p: Mapped[float | None] = mapped_column(Double, nullable=True)
+    q_value: Mapped[float | None] = mapped_column(Double, nullable=True)
+    hit_rate: Mapped[float | None] = mapped_column(Double, nullable=True)
+    coverage: Mapped[float | None] = mapped_column(Double, nullable=True)
+    interval_width: Mapped[float | None] = mapped_column(Double, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+
+
+class Forecast(Base):
+    """One out-of-sample prediction. ``origin_date`` is the availability date of the anchor
+    observation; ``obs_date`` is the anchor's own date; ``realised`` is set once the target has
+    been observed. Prediction rows of a run are immutable."""
+
+    __tablename__ = "forecasts"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "target_code", "model_code", "obs_date", name="uq_forecasts_run_obs"
+        ),
+        CheckConstraint(_in_list("split", FORECAST_SPLITS), name="split"),
+        Index("ix_forecasts_target_model", "target_code", "model_code"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    target_code: Mapped[str] = mapped_column(String(64))
+    model_code: Mapped[str] = mapped_column(String(32))
+    split: Mapped[str] = mapped_column(String(12))
+    origin_date: Mapped[date] = mapped_column(Date)
+    obs_date: Mapped[date] = mapped_column(Date)
+    prediction: Mapped[float] = mapped_column(Double)
+    lower: Mapped[float | None] = mapped_column(Double, nullable=True)
+    upper: Mapped[float | None] = mapped_column(Double, nullable=True)
+    realised: Mapped[float | None] = mapped_column(Double, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
