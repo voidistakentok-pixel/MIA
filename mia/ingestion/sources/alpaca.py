@@ -12,7 +12,7 @@ volume and coverage, so the feed is recorded in each payload's URL.
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
@@ -34,7 +34,30 @@ BARS_URL = "https://data.alpaca.markets/v2/stocks/bars"
 FEED = "iex"
 NEW_YORK = ZoneInfo("America/New_York")
 PAGE_LIMIT = 10_000
-DEFAULT_SYMBOLS: tuple[str, ...] = ("SPY", "AAPL", "MSFT")
+# A daily bar is only final after the regular session closes; earlier it is a partial bar.
+SESSION_FINAL_AFTER = time(16, 30)
+# Broad index ETFs, the 11 sector SPDRs and a long-Treasury ETF: a documented substitute for the
+# 18-symbol universe in K9, whose original list is not recorded in this repository.
+DEFAULT_SYMBOLS: tuple[str, ...] = (
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA",
+    "XLK",
+    "XLF",
+    "XLE",
+    "XLV",
+    "XLI",
+    "XLP",
+    "XLY",
+    "XLU",
+    "XLB",
+    "XLRE",
+    "XLC",
+    "TLT",
+    "AAPL",
+    "MSFT",
+)
 
 
 @registry.register
@@ -60,6 +83,7 @@ class AlpacaDailyBars(SourceAdapter):
             "APCA-API-SECRET-KEY": self.settings.alpaca_secret_key.get_secret_value(),
         }
         symbols = [s.strip().upper() for s in self.targets_for(options)]
+        end = min(options.end, last_completed_session(datetime.now(UTC)))
         payloads: list[FetchedPayload] = []
         for symbol in symbols:
             page_token: str | None = None
@@ -69,7 +93,7 @@ class AlpacaDailyBars(SourceAdapter):
                     "symbols": symbol,
                     "timeframe": "1Day",
                     "start": options.start.isoformat(),
-                    "end": options.end.isoformat(),
+                    "end": end.isoformat(),
                     "adjustment": "raw",
                     "feed": FEED,
                     "limit": str(PAGE_LIMIT),
@@ -166,6 +190,14 @@ def _decimal_or_none(value: Any) -> Decimal | None:
         return Decimal(str(value))
     except InvalidOperation:
         return None
+
+
+def last_completed_session(now: datetime) -> date:
+    """Latest trading date whose daily bar is final at ``now``."""
+    local = now.astimezone(NEW_YORK)
+    if local.time() >= SESSION_FINAL_AFTER:
+        return local.date()
+    return local.date() - timedelta(days=1)
 
 
 def _trading_date(stamp: str) -> date:

@@ -213,10 +213,19 @@ async def _class_ids(session: AsyncSession) -> dict[str, uuid.UUID]:
     return {code: cid for code, cid in result.all()}
 
 
+# PostgreSQL allows at most 65535 bind parameters per statement. Each row binds one parameter
+# per column, so the chunk is sized by row width, not by row count alone.
+MAX_BIND_PARAMETERS = 60_000
+
+
 async def _insert_rows(session: AsyncSession, model: Any, rows: list[dict[str, Any]]) -> None:
-    for start in range(0, len(rows), CHUNK_SIZE):
+    if not rows:
+        return
+    width = max(len(row) for row in rows)
+    chunk = max(1, min(CHUNK_SIZE, MAX_BIND_PARAMETERS // width))
+    for start in range(0, len(rows), chunk):
         await session.execute(
-            pg_insert(model).values(rows[start : start + CHUNK_SIZE]).on_conflict_do_nothing()
+            pg_insert(model).values(rows[start : start + chunk]).on_conflict_do_nothing()
         )
 
 
