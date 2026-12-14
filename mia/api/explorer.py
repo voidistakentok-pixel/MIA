@@ -55,7 +55,7 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
-def _as_of(value: str | None) -> datetime:
+def as_of_instant(value: str | None) -> datetime:
     if value is None:
         return utc(None)
     try:
@@ -125,7 +125,7 @@ async def listing(asset_id: uuid.UUID, session: Session) -> dict:
 
 @router.get("/listings/{asset_id}/sources")
 async def listing_sources(asset_id: uuid.UUID, session: Session, as_of: AsOf = None) -> dict:
-    when = _as_of(as_of)
+    when = as_of_instant(as_of)
     await _require_asset(session, asset_id)
     return {"sources": await price_sources(session, asset_id, when)}
 
@@ -141,7 +141,7 @@ async def prices(
     as_of: AsOf = None,
 ) -> dict:
     _check_range(start, end)
-    when = _as_of(as_of)
+    when = as_of_instant(as_of)
     await _require_asset(session, asset_id)
     try:
         chosen, frame = await _bars_for(session, asset_id, when, source, adjustment == "adjusted")
@@ -171,7 +171,7 @@ async def prices(
 
 @router.get("/listings/{asset_id}/actions")
 async def actions(asset_id: uuid.UUID, session: Session, as_of: AsOf = None) -> dict:
-    when = _as_of(as_of)
+    when = as_of_instant(as_of)
     await _require_asset(session, asset_id)
     try:
         frame = await load_actions(session, asset_id, when)
@@ -191,7 +191,7 @@ async def features(
     as_of: AsOf = None,
 ) -> dict:
     _check_range(start, end)
-    when = _as_of(as_of)
+    when = as_of_instant(as_of)
     selected = [c.strip() for c in codes.split(",") if c.strip()] if codes else None
     unknown = [c for c in selected or [] if c not in REGISTRY]
     if unknown:
@@ -245,7 +245,7 @@ async def index_members(
     source: SourceParam = None,
     as_of: AsOf = None,
 ) -> dict:
-    when = _as_of(as_of)
+    when = as_of_instant(as_of)
     day = on or when.date()
     await _require_asset(session, asset_id)
     try:

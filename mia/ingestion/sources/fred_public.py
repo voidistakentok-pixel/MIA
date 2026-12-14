@@ -1,10 +1,12 @@
 """FRED public CSV download for market-level series (no API key required).
 
 Uses the ``fredgraph.csv`` endpoint that serves FRED's public charts. It carries no vintage
-dates, so publication time is an assumption: each value is treated as known one day after its
-observation date (``assumed_lag``, lag 1). That is conservative for daily market series. The
-values are the current ones, so ``revision_observed`` is false only for series that FRED does
-not revise. Use ``FRED`` (keyed, ALFRED vintages) when vintages matter.
+dates, so publication time is an assumption: each value is treated as known ``lag`` days after its
+observation date, where the lag depends on frequency (``ASSUMED_LAG_DAYS``). The writer then
+stores the later of that time and the ingest run that first saw the value, so a value is never
+treated as known before it was ingested. Revisions appear as new versions when a later run sees a
+changed value; the history starts at the first ingest. Use ``FRED`` (keyed, ALFRED vintages) for
+true vintage history.
 """
 
 from __future__ import annotations
@@ -28,15 +30,53 @@ from mia.ingestion.types import (
 )
 
 CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
-ASSUMED_LAG_DAYS = 1
+# Assumed publication lag after the observation date, by FRED frequency code.
+ASSUMED_LAG_DAYS: dict[str, int] = {"D": 1, "W": 7, "M": 60, "Q": 120}
 # FRED series id -> (name, unit, frequency). FRED no longer serves the LBMA gold fix
 # (GOLDAMGBD228NLBM returns 404), so gold is not included. BAMLH0A0HYM2 is limited by ICE to
 # roughly the last three years on FRED.
 DEFAULT_SERIES: dict[str, tuple[str, str, str]] = {
+    # Markets
     "VIXCLS": ("CBOE Volatility Index: VIX, close", "index points", "D"),
     "DCOILWTICO": ("Crude oil prices: West Texas Intermediate, daily", "USD per barrel", "D"),
     "DTWEXBGS": ("Trade-weighted U.S. dollar index, broad, daily", "index", "D"),
     "BAMLH0A0HYM2": ("ICE BofA US high-yield option-adjusted spread", "percent", "D"),
+    "DGS2": ("Market yield on U.S. Treasury securities, 2-year constant maturity", "percent", "D"),
+    "DGS10": (
+        "Market yield on U.S. Treasury securities, 10-year constant maturity",
+        "percent",
+        "D",
+    ),
+    "DFF": ("Federal funds effective rate", "percent", "D"),
+    "T10Y2Y": ("10-year minus 2-year Treasury constant maturity spread", "percent", "D"),
+    # Output, prices and activity
+    "GDP": ("Gross domestic product, current dollars, quarterly SAAR", "billions of USD", "Q"),
+    "GDPC1": (
+        "Real gross domestic product, chained 2017 dollars, quarterly SAAR",
+        "billions of chained 2017 USD",
+        "Q",
+    ),
+    "PCEPI": ("Personal consumption expenditures price index", "index 2017=100", "M"),
+    "PCEPILFE": ("PCE price index excluding food and energy", "index 2017=100", "M"),
+    "PPIACO": ("Producer price index, all commodities", "index 1982=100", "M"),
+    "INDPRO": ("Industrial production index", "index 2017=100", "M"),
+    "HOUST": (
+        "Housing starts, total new privately owned housing units",
+        "thousands of units, SAAR",
+        "M",
+    ),
+    "UMCSENT": ("University of Michigan consumer sentiment", "index 1966Q1=100", "M"),
+    "ICSA": ("Initial jobless claims, seasonally adjusted, weekly", "claims", "W"),
+    "BOPGSTB": (
+        "Trade balance: goods and services, balance of payments basis",
+        "millions of USD",
+        "M",
+    ),
+    # Money, credit and the central bank
+    "M2SL": ("M2 money stock, seasonally adjusted", "billions of USD", "M"),
+    "WALCL": ("Federal Reserve total assets, Wednesday level", "millions of USD", "W"),
+    "GFDEBTN": ("Federal debt: total public debt, quarterly", "millions of USD", "Q"),
+    "MORTGAGE30US": ("30-year fixed rate mortgage average, weekly", "percent", "W"),
 }
 
 
@@ -96,8 +136,11 @@ class FredPublic(SourceAdapter):
                 unit=unit,
                 frequency=frequency,
                 availability_rule="assumed_lag",
-                lag_days=ASSUMED_LAG_DAYS,
-                description="Publication time assumed: observation date + 1 day (no vintages).",
+                lag_days=ASSUMED_LAG_DAYS[frequency],
+                description=(
+                    f"Publication time assumed: observation date + {ASSUMED_LAG_DAYS[frequency]} "
+                    "days, and no earlier than the first ingest that saw the value (no vintages)."
+                ),
             )
             reader = csv.reader(io.StringIO(payload.body.decode("utf-8-sig")))
             header = next(reader, None)
@@ -124,7 +167,7 @@ class FredPublic(SourceAdapter):
                         first_available=available_at(
                             obs_date,
                             rule="assumed_lag",
-                            lag_days=ASSUMED_LAG_DAYS,
+                            lag_days=ASSUMED_LAG_DAYS[frequency],
                             first_seen=ctx.ingested_at,
                         ),
                     )

@@ -30,14 +30,23 @@ TAXONOMY = "us-gaap"
 CONCEPTS: tuple[str, ...] = (
     "Revenues",
     "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "CostOfRevenue",
+    "GrossProfit",
     "OperatingIncomeLoss",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    "IncomeTaxExpenseBenefit",
     "NetIncomeLoss",
     "EarningsPerShareDiluted",
+    "WeightedAverageNumberOfDilutedSharesOutstanding",
+    "CommonStockSharesOutstanding",
     "Assets",
     "Liabilities",
     "StockholdersEquity",
     "CashAndCashEquivalentsAtCarryingValue",
+    "LongTermDebtCurrent",
+    "LongTermDebtNoncurrent",
     "NetCashProvidedByUsedInOperatingActivities",
+    "PaymentsToAcquirePropertyPlantAndEquipment",
 )
 # Apple, Microsoft, Alphabet
 DEFAULT_CIKS: tuple[str, ...] = ("0000320193", "0000789019", "0001652044")
