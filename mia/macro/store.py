@@ -25,7 +25,7 @@ FRAME_SCHEMA = {
     "obs_date": pl.Date,
     "value": pl.Float64,
     "first_available": pl.Datetime("us", "UTC"),
-    "vintage": pl.Utf8,
+    "vintage": pl.Date,
     "revision_observed": pl.Boolean,
 }
 

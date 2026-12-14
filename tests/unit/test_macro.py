@@ -220,7 +220,7 @@ def test_revision_summary_reports_revised_dates_and_status():
 
 def test_revision_status_is_vintage_history_when_source_gives_vintages_only():
     f = frame(
-        [row("FRED.GDP", "2025-01-01", 20000, FILED, vintage="2025-02-10", source="FRED_CSV")]
+        [row("FRED.GDP", "2025-01-01", 20000, FILED, vintage=date(2025, 2, 10), source="FRED_CSV")]
     )
     summary = revision_summary(f, ts("2025-03-01"))[0]
     assert summary["status"] == "vintage_history"

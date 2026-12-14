@@ -99,7 +99,7 @@ def revision_detail(
                         {
                             "value": v["value"],
                             "first_available": v["first_available"].isoformat(),
-                            "vintage": v["vintage"],
+                            "vintage": v["vintage"].isoformat() if v["vintage"] else None,
                             "revision_observed": v["revision_observed"],
                         }
                         for v in versions

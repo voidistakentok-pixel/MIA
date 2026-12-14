@@ -78,7 +78,7 @@ def series_row(rows: list[dict[str, Any]], as_of: datetime) -> dict[str, Any]:
         "days_behind_as_of": (as_of.date() - last["obs_date"]).days,
         "versions": last["versions"],
         "revised": last["versions"] > 1,
-        "vintage": last["vintage"],
+        "vintage": last["vintage"].isoformat() if last["vintage"] else None,
         "vintage_status": "recorded" if last["vintage"] else "not_recorded",
         "previous": _point(prev),
         "change": value - prev["value"] if prev else None,
