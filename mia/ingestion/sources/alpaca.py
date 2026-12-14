@@ -25,6 +25,7 @@ from mia.ingestion.types import (
     Observation,
     ParseContext,
     ParseResult,
+    PriceBar,
     SeriesDef,
     StoredPayload,
 )
@@ -96,6 +97,7 @@ class AlpacaDailyBars(SourceAdapter):
         result = ParseResult()
         series: dict[str, SeriesDef] = {}
         observations: list[Observation] = []
+        prices: list[PriceBar] = []
         for payload in payloads:
             doc = _load(payload.body, payload.url)
             bars_by_symbol: dict[str, list[dict[str, Any]]] = doc.get("bars") or {}
@@ -112,30 +114,58 @@ class AlpacaDailyBars(SourceAdapter):
                         availability_rule="next_day",
                     )
                 for bar in bars:
-                    raw = bar.get("c")
-                    if raw is None:
-                        result.skip("bar without close")
-                        continue
                     try:
-                        value = Decimal(str(raw))
-                    except InvalidOperation:
-                        result.skip("non-numeric close")
+                        o, h, low, c = (Decimal(str(bar[k])) for k in ("o", "h", "l", "c"))
+                    except (KeyError, InvalidOperation, TypeError):
+                        result.skip("bar with missing or non-numeric OHLC")
                         continue
+                    if not (0 < low <= min(o, c) and max(o, c) <= h):
+                        result.skip("bar with inconsistent OHLC")
+                        continue
+                    volume = _decimal_or_none(bar.get("v"))
+                    vwap = _decimal_or_none(bar.get("vw"))
+                    trade_count = bar.get("n")
                     obs_date = _trading_date(bar["t"])
+                    first_available = available_at(
+                        obs_date, rule="next_day", first_seen=ctx.ingested_at
+                    )
                     observations.append(
                         Observation(
                             series_code=code,
                             obs_date=obs_date,
-                            value=value,
-                            first_available=available_at(
-                                obs_date, rule="next_day", first_seen=ctx.ingested_at
-                            ),
+                            value=c,
+                            first_available=first_available,
+                        )
+                    )
+                    prices.append(
+                        PriceBar(
+                            symbol=symbol.upper(),
+                            price_date=obs_date,
+                            open=o,
+                            high=h,
+                            low=low,
+                            close=c,
+                            volume=volume,
+                            first_available=first_available,
+                            vwap=vwap,
+                            trade_count=trade_count if isinstance(trade_count, int) else None,
                         )
                     )
         observations.sort(key=lambda o: (o.series_code, o.obs_date))
+        prices.sort(key=lambda b: (b.symbol, b.price_date))
         result.series = sorted(series.values(), key=lambda s: s.code)
         result.observations = observations
+        result.prices = prices
         return result
+
+
+def _decimal_or_none(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
 
 
 def _trading_date(stamp: str) -> date:

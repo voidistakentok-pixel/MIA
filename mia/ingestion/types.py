@@ -63,15 +63,87 @@ class StoredPayload:
     meta: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class AssetRecord:
+    """Reference data for one listing. ``identifiers`` maps id_type (cik, isin, ...) to value."""
+
+    symbol: str
+    asset_class: str  # equity, etf or index
+    name: str
+    currency: str | None = None
+    status: str = "unknown"
+    listed_on: date | None = None
+    delisted_on: date | None = None
+    identifiers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PriceBar:
+    """One daily OHLCV bar. ``first_available`` is when the bar is known without a restatement."""
+
+    symbol: str
+    price_date: date
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal | None
+    first_available: datetime
+    vwap: Decimal | None = None
+    trade_count: int | None = None
+    adjustment: str = "raw"
+
+
+@dataclass(frozen=True)
+class ActionRecord:
+    """A corporate action. ``ratio`` is new shares per old share for splits; ``cash_amount`` is
+    the gross dividend per share for cash dividends."""
+
+    symbol: str
+    action_type: str
+    ex_date: date
+    first_available: datetime
+    record_date: date | None = None
+    pay_date: date | None = None
+    ratio: Decimal | None = None
+    cash_amount: Decimal | None = None
+    currency: str | None = None
+
+
+@dataclass(frozen=True)
+class MembershipRecord:
+    """``member_symbol`` is in ``index_symbol`` from ``member_from`` to ``member_to`` inclusive."""
+
+    index_symbol: str
+    member_symbol: str
+    member_from: date
+    first_available: datetime
+    member_to: date | None = None
+
+
 @dataclass
 class ParseResult:
     series: list[SeriesDef] = field(default_factory=list)
     observations: list[Observation] = field(default_factory=list)
+    assets: list[AssetRecord] = field(default_factory=list)
+    prices: list[PriceBar] = field(default_factory=list)
+    actions: list[ActionRecord] = field(default_factory=list)
+    memberships: list[MembershipRecord] = field(default_factory=list)
     # Rows the parser could not use, with the reason (e.g. a source's "missing value" marker).
     skipped: dict[str, int] = field(default_factory=dict)
 
     def skip(self, reason: str, count: int = 1) -> None:
         self.skipped[reason] = self.skipped.get(reason, 0) + count
+
+    @property
+    def row_count(self) -> int:
+        return (
+            len(self.observations)
+            + len(self.prices)
+            + len(self.actions)
+            + len(self.memberships)
+            + len(self.assets)
+        )
 
 
 @dataclass(frozen=True)

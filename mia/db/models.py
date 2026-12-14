@@ -348,7 +348,12 @@ class CorporateAction(Base):
     __tablename__ = "corporate_actions"
     __table_args__ = (
         UniqueConstraint(
-            "asset_id", "action_type", "ex_date", "source_code", name="uq_corporate_actions_event"
+            "asset_id",
+            "action_type",
+            "ex_date",
+            "source_code",
+            "first_available",
+            name="uq_corporate_actions_version",
         ),
         CheckConstraint(_in_list("action_type", CORPORATE_ACTION_TYPES), name="action_type"),
         CheckConstraint(
@@ -380,7 +385,8 @@ class CorporateAction(Base):
 
 class IndexMembership(Base):
     """A member is in an index on every day from ``member_from`` to ``member_to`` inclusive.
-    ``member_to`` is NULL while the membership is open."""
+    ``member_to`` is NULL while the membership is open. A changed ``member_to`` from the same
+    source is a new version (``first_available``), never an update."""
 
     __tablename__ = "index_memberships"
     __table_args__ = (
@@ -389,7 +395,8 @@ class IndexMembership(Base):
             "member_asset_id",
             "member_from",
             "source_code",
-            name="uq_index_memberships_interval",
+            "first_available",
+            name="uq_index_memberships_version",
         ),
         CheckConstraint("member_to IS NULL OR member_to >= member_from", name="interval_order"),
         CheckConstraint("index_asset_id <> member_asset_id", name="not_self"),

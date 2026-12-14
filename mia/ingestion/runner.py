@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from mia.db.models import IngestionRun, IngestionRunPayload, RawPayload
 from mia.ingestion.base import FetchOptions, SourceAdapter
 from mia.ingestion.http import IngestionError
+from mia.ingestion.market_writer import write_market
 from mia.ingestion.quality import compute_checks, save_checks
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.types import FetchedPayload, ParseContext, ParseResult, StoredPayload
@@ -106,7 +107,7 @@ async def _close_run(
         if payload_count is not None:
             run.payload_count = payload_count
         if summary is not None:
-            run.parsed_count = len(summary.observations)
+            run.parsed_count = summary.row_count
             run.skipped = dict(summary.skipped)
         if stats is not None:
             run.inserted_count = stats.inserted
@@ -214,6 +215,14 @@ async def _parse_and_write(
                 series_ids=series_ids,
                 run_id=run_id,
                 ingested_at=ingested_at,
+            )
+            await write_market(
+                s,
+                parsed,
+                source_code=adapter.code,
+                run_id=run_id,
+                ingested_at=ingested_at,
+                stats=stats,
             )
             checks = await compute_checks(
                 s,
