@@ -296,6 +296,25 @@ class DataQualityCheck(Base):
 
 PRICE_ADJUSTMENTS = ("raw", "vendor_adjusted")
 CORPORATE_ACTION_TYPES = ("split", "cash_dividend", "symbol_change", "delisting", "merger")
+EVENT_TYPES = (
+    "fed_press_release",
+    "fomc_meeting",
+    "earnings_expected",
+    "earnings_release",
+    "non_reliance_restatement",
+    "auditor_change",
+    "officer_director_change",
+    "material_agreement",
+    "agreement_termination",
+    "bankruptcy",
+    "acquisition_disposition",
+    "listing_notice",
+    "change_in_control",
+    "shareholder_vote",
+    "other_8k",
+)
+EVENT_STATUSES = ("confirmed", "estimated")
+EVENT_TIME_PRECISIONS = ("instant", "day")
 
 
 class MarketPrice(Base):
@@ -377,6 +396,50 @@ class CorporateAction(Base):
     cash_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
     currency: Mapped[str | None] = mapped_column(String(3))
     source_code: Mapped[str] = mapped_column(String(64))
+    first_available: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingestion_runs.id", ondelete="RESTRICT")
+    )
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MarketEvent(Base):
+    """A dated market event: a scheduled Fed meeting, a published release, an 8-K filing or an
+    estimated report date. ``external_id`` identifies the event within its source, so a changed
+    event is a new version of the same event (``first_available``); rows are never updated.
+    ``time_precision`` ``day`` means ``occurred_at`` is only the day, stored at 00:00 UTC.
+    ``status`` ``estimated`` means a rule derived the date, not the source. ``asset_id`` is set
+    only when the CIK maps to exactly one known asset.
+    """
+
+    __tablename__ = "market_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_code",
+            "external_id",
+            "first_available",
+            name="uq_market_events_version",
+        ),
+        CheckConstraint(_in_list("event_type", EVENT_TYPES), name="event_type"),
+        CheckConstraint(_in_list("status", EVENT_STATUSES), name="status"),
+        CheckConstraint(_in_list("time_precision", EVENT_TIME_PRECISIONS), name="time_precision"),
+        Index("ix_market_events_occurred", "occurred_at"),
+        Index("ix_market_events_asset_occurred", "asset_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source_code: Mapped[str] = mapped_column(String(64))
+    external_id: Mapped[str] = mapped_column(String(255))
+    event_type: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(16))
+    time_precision: Mapped[str] = mapped_column(String(8))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    title: Mapped[str] = mapped_column(String(512))
+    url: Mapped[str | None] = mapped_column(String(512))
+    category: Mapped[str | None] = mapped_column(String(255))
+    cik: Mapped[str | None] = mapped_column(String(10))
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     first_available: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("ingestion_runs.id", ondelete="RESTRICT")

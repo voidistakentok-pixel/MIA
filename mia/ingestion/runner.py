@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mia.db.models import IngestionRun, IngestionRunPayload, RawPayload
 from mia.ingestion.base import FetchOptions, SourceAdapter
+from mia.ingestion.event_writer import write_events
 from mia.ingestion.http import IngestionError
 from mia.ingestion.market_writer import write_market
 from mia.ingestion.quality import compute_checks, save_checks
@@ -217,6 +218,14 @@ async def _parse_and_write(
                 ingested_at=ingested_at,
             )
             await write_market(
+                s,
+                parsed,
+                source_code=adapter.code,
+                run_id=run_id,
+                ingested_at=ingested_at,
+                stats=stats,
+            )
+            await write_events(
                 s,
                 parsed,
                 source_code=adapter.code,

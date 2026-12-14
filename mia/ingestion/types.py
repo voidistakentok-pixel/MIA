@@ -121,6 +121,29 @@ class MembershipRecord:
     member_to: date | None = None
 
 
+@dataclass(frozen=True)
+class EventRecord:
+    """A dated event: a scheduled meeting, a published release, a filing or an expected report.
+
+    ``external_id`` identifies the event within its source, so a changed event is a new version
+    of the same event. ``occurred_at`` is UTC; day-precision events sit at 00:00 UTC of their day.
+    ``status`` is ``confirmed`` (the source states it) or ``estimated`` (derived by a rule).
+    ``cik`` is a ten-digit SEC CIK when the event belongs to a company.
+    """
+
+    external_id: str
+    event_type: str
+    status: str
+    time_precision: str  # instant or day
+    occurred_at: datetime
+    title: str
+    first_available: datetime
+    url: str | None = None
+    category: str | None = None
+    cik: str | None = None
+    attributes: dict[str, Any] = field(default_factory=dict)
+
+
 @dataclass
 class ParseResult:
     series: list[SeriesDef] = field(default_factory=list)
@@ -129,6 +152,7 @@ class ParseResult:
     prices: list[PriceBar] = field(default_factory=list)
     actions: list[ActionRecord] = field(default_factory=list)
     memberships: list[MembershipRecord] = field(default_factory=list)
+    events: list[EventRecord] = field(default_factory=list)
     # Rows the parser could not use, with the reason (e.g. a source's "missing value" marker).
     skipped: dict[str, int] = field(default_factory=dict)
 
@@ -143,6 +167,7 @@ class ParseResult:
             + len(self.actions)
             + len(self.memberships)
             + len(self.assets)
+            + len(self.events)
         )
 
 
