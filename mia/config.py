@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +47,19 @@ class Settings(BaseSettings):
     schedule_retries: int = Field(default=2, ge=0)
     schedule_retry_backoff_seconds: float = Field(default=60.0, ge=0)
     schedule_stale_after_minutes: int = Field(default=180, ge=1)
+
+    @model_validator(mode="after")
+    def _production_database(self) -> "Settings":
+        """Production uses PostgreSQL through psycopg and never the development password."""
+        if self.app_env != "production":
+            return self
+        if not self.database_url.startswith("postgresql+psycopg://"):
+            raise ValueError(
+                "MIA_DATABASE_URL must start with postgresql+psycopg:// when MIA_APP_ENV=production"
+            )
+        if "mia_dev_password" in self.database_url:
+            raise ValueError("MIA_DATABASE_URL uses the development password; set a production one")
+        return self
 
 
 @lru_cache

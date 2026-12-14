@@ -1,0 +1,59 @@
+# Render Blueprint for MIA. PostgreSQL is created separately in the Render dashboard; its internal
+# URL goes into MIA_DATABASE_URL (scheme postgresql+psycopg://). Secrets are entered in the dashboard
+# (sync: false) or generated (generateValue). Deploy mia-api first; it runs migrations before going live.
+# Each service has its own disk: the API keeps research records, the scheduler keeps raw payloads.
+services:
+  - type: web
+    name: mia-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    numInstances: 1
+    healthCheckPath: /health/ready
+    preDeployCommand: alembic upgrade head
+    disk:
+      name: mia-api-data
+      mountPath: /app/data
+      sizeGB: 5
+    envVars:
+      - key: MIA_APP_ENV
+        value: production
+      - key: MIA_DATA_DIR
+        value: /app/data
+      - key: MIA_LOG_JSON
+        value: "true"
+      - key: MIA_DATABASE_URL
+        sync: false
+      - key: MIA_API_KEY
+        generateValue: true
+
+  - type: worker
+    name: mia-scheduler
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    numInstances: 1
+    dockerCommand: mia schedule run
+    disk:
+      name: mia-scheduler-data
+      mountPath: /app/data
+      sizeGB: 5
+    envVars:
+      - key: MIA_APP_ENV
+        value: production
+      - key: MIA_DATA_DIR
+        value: /app/data
+      - key: MIA_LOG_JSON
+        value: "true"
+      - key: MIA_DATABASE_URL
+        sync: false
+      - key: MIA_CONTACT_EMAIL
+        sync: false
+      - key: MIA_FRED_API_KEY
+        sync: false
+      - key: MIA_ALPACA_KEY_ID
+        sync: false
+      - key: MIA_ALPACA_SECRET_KEY
+        sync: false

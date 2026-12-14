@@ -52,8 +52,8 @@ Last updated: outstanding-work pass after Phase 12 (GoldAPI gold source, P4-5 te
 | P11-2 | Intraday analytics (realized variance, bipower, jump share, time-of-day profile), synthetic bars only | 11 | Done (`0544f77`) | `mia/research/intraday.py` |
 | P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
 | P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done (`0544f77`) | `scripts/audit_dependencies.sh` |
-| P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run as UID 10001 (K1 closed) | `Dockerfile`, `.dockerignore` |
-| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | In progress. GoldAPI added. Render chosen by the user. Deployment steps written under "Dependencies on decisions outside the code"; nothing deployed | see `docs/PROVIDERS.md` |
+| P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run. The entrypoint starts as root only to fix volume ownership, then runs the app as UID 10001 (K1 closed) | `Dockerfile`, `docker-entrypoint.sh`, `.dockerignore` |
+| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | In progress. GoldAPI added. Render Blueprint (`render.yaml`) verified locally in Docker. Not deployed: needs the GitHub push and the Render steps below | `render.yaml`, `docs/PROVIDERS.md` |
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
 | P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/src/App.tsx` |
 | P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
@@ -192,15 +192,13 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 ## Dependencies on decisions outside the code
 
 - Provider API keys (FRED, Alpaca, GoldAPI, Nasdaq Data Link): the user must create accounts. No keys have been invented. Alpaca needs the corrected secret (K16).
-- Cloud deployment (P11-6), Render. The Dockerfile (P11-5) and the Compose file are the basis. Nothing is deployed yet. Steps:
-  1. Create a Render PostgreSQL instance (https://dashboard.render.com, New, PostgreSQL). Use the internal connection URL, and rewrite its scheme to `postgresql+psycopg://`.
-  2. Create a Web Service from this repository. Runtime: Docker. Dockerfile path: `./Dockerfile`. Health check path: `/health/ready`. Start command: the Dockerfile default (uvicorn on port 8000).
-  3. Set environment variables on the web service: `MIA_APP_ENV=production`, `MIA_DATABASE_URL` (from step 1), `MIA_API_KEY` (generate with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`), `MIA_CONTACT_EMAIL`, and the provider keys. Mark each secret as secret.
-  4. Run `alembic upgrade head` before each release. Use the pre-deploy command if your plan offers it. Otherwise run it once from a Render shell.
-  5. Create a second service, a Background Worker, from the same repository and Dockerfile. Start command: `mia schedule run`. Give it the same environment variables. Run exactly one scheduler instance (K14).
-  6. Persistent disks: `MIA_DATA_DIR` holds raw files and research records. Render disks attach to one service each, so decide where research output should live before attaching a disk.
-  7. Your Render account already lists an unrelated service (`athletesync-web`). Do not change it.
-  8. Run `/health/ready` and one `mia ingest` check after the first deploy.
+- Cloud deployment (P11-6), Render. `render.yaml` defines `mia-api` (web; `/health/ready`; pre-deploy `alembic upgrade head`; disk `/app/data`) and `mia-scheduler` (worker; `mia schedule run`; its own disk). Nothing is deployed yet. Steps:
+  1. Push this repository to GitHub. Render builds from a connected repository. `.env` and `data/` are git-ignored and are not pushed.
+  2. Create PostgreSQL at https://dashboard.render.com (New, PostgreSQL). Copy its Internal Database URL and change the scheme to `postgresql+psycopg://`. The production guard rejects other schemes.
+  3. New, Blueprint, select the repository and branch `main`. Enter `MIA_DATABASE_URL` (both services), `MIA_CONTACT_EMAIL`, `MIA_FRED_API_KEY`, `MIA_ALPACA_KEY_ID` and `MIA_ALPACA_SECRET_KEY` (scheduler). `MIA_API_KEY` is generated; copy it from the mia-api Environment page. Do not set `MIA_GOLDAPI_KEY` (K17).
+  4. Suspend `mia-scheduler` until `mia-api` is Live. Migrations run in `mia-api`'s pre-deploy step; the worker must not start before the schema exists.
+  5. Check `https://<mia-api>.onrender.com/health/ready` returns 200. Then resume `mia-scheduler`.
+  6. Do not change the unrelated `athletesync-web` service.
 - Any paid data vendor purchase requires a written evaluation first (see `docs/PROVIDERS.md`).
 - Docker is needed only for the Compose path. Homebrew PostgreSQL is the working local database.
 
