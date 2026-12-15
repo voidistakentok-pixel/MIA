@@ -6,6 +6,8 @@ name: scheduler
 on:
   schedule:
     - cron: "17 6 * * *"
+    # Second slot: GitHub's scheduler can skip a run, and ingestion is idempotent.
+    - cron: "43 18 * * *"
   workflow_dispatch:
 
 concurrency:
