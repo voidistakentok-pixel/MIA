@@ -358,6 +358,39 @@ class MarketPrice(Base):
     ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MinuteBar(Base):
+    """One completed minute of a stock's trading (raw prices, IEX feed).
+
+    Only finished minutes are stored and the first copy of a minute is kept, so a stored bar
+    never changes. Rows older than the retention window are deleted by the minute ingestion.
+    """
+
+    __tablename__ = "minute_bars"
+    __table_args__ = (
+        CheckConstraint("open > 0 AND high > 0 AND low > 0 AND close > 0", name="positive"),
+        CheckConstraint("low <= high", name="range_order"),
+        CheckConstraint(
+            "open BETWEEN low AND high AND close BETWEEN low AND high", name="ohlc_bounds"
+        ),
+        CheckConstraint("volume IS NULL OR volume >= 0", name="volume_non_negative"),
+        Index("ix_minute_bars_bar_time", "bar_time"),
+    )
+
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("assets.id", ondelete="RESTRICT"), primary_key=True
+    )
+    bar_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    source_code: Mapped[str] = mapped_column(String(64), primary_key=True)
+    open: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    high: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    low: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    close: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    volume: Mapped[Decimal | None] = mapped_column(Numeric(28, 4))
+    vwap: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    trade_count: Mapped[int | None] = mapped_column(Integer)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class CorporateAction(Base):
     """Split, cash dividend, or an identity event (symbol change, merger, delisting).
 

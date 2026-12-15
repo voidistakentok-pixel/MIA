@@ -29,8 +29,10 @@ export type ChartProps = {
   forecast: Candle[];
   /* Up to two dotted guide lines, e.g. the 95% band. */
   guides: Point[][];
-  /* Per-second mode uses a local clock axis; otherwise the axis shows dates. Fixed for the life of the chart. */
+  /* Per-second mode shows seconds on the time axis. Fixed for the life of the chart. */
   seconds: boolean;
+  /* Minute mode shows hours and minutes on the time axis. Ignored when `seconds` is set. */
+  minutes?: boolean;
   /* The view is refitted to the data when this changes. */
   fitKey: string;
 };
@@ -57,6 +59,16 @@ export function stamp(t: Time, seconds: boolean): string {
   return `${t.year}-${pad(t.month)}-${pad(t.day)}`;
 }
 
+/* Clock-only label for intraday tick marks: HH:MM, or HH:MM:SS when `withSeconds` is set. */
+export function clockLabel(t: Time, withSeconds: boolean): string {
+  if (typeof t !== 'number') return stamp(t, false);
+  return new Date(t * 1000).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: withSeconds ? '2-digit' : undefined,
+  });
+}
+
 /* Chart colours follow the stylesheet so the chart matches the light and dark themes. */
 function palette() {
   const css = getComputedStyle(document.documentElement);
@@ -79,7 +91,8 @@ function legendFor(prefix: string, t: Time, d: CandlestickData<Time>, seconds: b
 }
 
 /* A TradingView-style chart: candles, volume, a translucent forecast overlay and an OHLC legend. */
-export function TradingChart({ label, height, candles, volume, forecast, guides, seconds, fitKey }: ChartProps) {
+export function TradingChart({ label, height, candles, volume, forecast, guides, seconds, minutes = false, fitKey }: ChartProps) {
+  const intraday = seconds || minutes;
   const wrap = useRef<HTMLDivElement>(null);
   const legend = useRef<HTMLDivElement>(null);
   const refs = useRef<Refs | null>(null);
@@ -103,10 +116,10 @@ export function TradingChart({ label, height, candles, volume, forecast, guides,
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.06, bottom: 0.26 } },
       timeScale: {
         borderVisible: false,
-        timeVisible: seconds,
+        timeVisible: intraday,
         secondsVisible: seconds,
         rightOffset: 4,
-        tickMarkFormatter: seconds ? (t: Time) => stamp(t, true) : undefined,
+        tickMarkFormatter: intraday ? (t: Time) => clockLabel(t, seconds) : undefined,
       },
       localization: { timeFormatter: (t: Time) => stamp(t, seconds) },
     });

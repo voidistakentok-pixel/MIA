@@ -14,6 +14,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import numpy as np
@@ -23,8 +24,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mia.api.explorer import _bars_for
-from mia.db.models import Asset, AssetClass, MarketPrice
+from mia.db.models import Asset, AssetClass, MarketPrice, MinuteBar
 from mia.db.session import create_session_factory
+from mia.market.minute import SOURCE_CODE as MINUTE_SOURCE
 from mia.market.queries import (
     SourceAmbiguousError,
     choose_source,
@@ -45,6 +47,10 @@ INTRADAY_LIMIT = 1000
 INTRADAY_MAX_PAGES = 5
 SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 PRICE_FIELDS = ("open", "high", "low", "close", "volume")
+NEW_YORK = ZoneInfo("America/New_York")
+MINUTE_LOOKBACK = timedelta(days=30)
+MINUTE_FIT_SESSIONS = 2
+MINUTE_MAX_SESSIONS = 5
 
 SymbolPath = Annotated[str, Path(max_length=16, description="Ticker, e.g. AAPL")]
 
@@ -405,6 +411,118 @@ async def seconds(
         "start_time": int(grid[-1]),
         "times": [int(grid[-1]) + k for k in range(1, horizon + 1)],
         "last_close": float(closes[-1]),
+        **fit,
+    }
+    return result
+
+
+def _minute_grid(bars: list[tuple[datetime, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """One close per minute within each session; minutes without trades carry the last close.
+
+    Sessions are gridded separately, so the overnight gap is not filled with a flat price.
+    """
+    times: list[np.ndarray] = []
+    closes: list[np.ndarray] = []
+    by_day: dict[date, list[tuple[datetime, float]]] = {}
+    for when, close in bars:
+        by_day.setdefault(when.astimezone(NEW_YORK).date(), []).append((when, close))
+    for day in sorted(by_day):
+        pts = sorted(by_day[day], key=lambda p: p[0])
+        stamps = np.array([int(p[0].timestamp()) for p in pts])
+        vals = np.array([p[1] for p in pts], dtype=float)
+        grid = np.arange(stamps[0], stamps[-1] + 1, 60)
+        pos = np.searchsorted(stamps, grid, side="right") - 1
+        times.append(grid)
+        closes.append(vals[pos])
+    return np.concatenate(times), np.concatenate(closes)
+
+
+@router.get("/{symbol}/minutes")
+async def minutes(
+    symbol: SymbolPath,
+    session: Session,
+    sessions: Annotated[int, Query(ge=1, le=MINUTE_MAX_SESSIONS)] = MINUTE_FIT_SESSIONS,
+    horizon: Annotated[int, Query(ge=1, le=120)] = 30,
+) -> dict:
+    """One-minute bars from the stored IEX history, for the last few sessions, plus a forecast.
+
+    The forecast is fitted to the last two sessions and projects the next `horizon` minutes.
+    """
+    sym = _symbol(symbol)
+    listing = await _listing(session, sym)
+    cutoff = datetime.now(UTC) - MINUTE_LOOKBACK
+    stmt = (
+        select(
+            MinuteBar.bar_time,
+            MinuteBar.open,
+            MinuteBar.high,
+            MinuteBar.low,
+            MinuteBar.close,
+            MinuteBar.volume,
+        )
+        .where(
+            MinuteBar.asset_id == uuid.UUID(listing["asset_id"]),
+            MinuteBar.source_code == MINUTE_SOURCE,
+            MinuteBar.bar_time >= cutoff,
+        )
+        .order_by(MinuteBar.bar_time)
+    )
+    rows = (await session.execute(stmt)).all()
+    if not rows:
+        raise HTTPException(404, f"no stored minute bars for {sym} in the last 30 days")
+    by_day: dict[date, list[Any]] = {}
+    for row in rows:
+        by_day.setdefault(row.bar_time.astimezone(NEW_YORK).date(), []).append(row)
+    days = sorted(by_day)
+    shown = days[-sessions:]
+    candles = [
+        {
+            "time": int(row.bar_time.timestamp()),
+            "open": float(row.open),
+            "high": float(row.high),
+            "low": float(row.low),
+            "close": float(row.close),
+            "volume": float(row.volume) if row.volume is not None else None,
+        }
+        for day in shown
+        for row in by_day[day]
+    ]
+    result: dict[str, Any] = {
+        "symbol": sym,
+        "name": listing["name"],
+        "source": MINUTE_SOURCE,
+        "feed": FEED,
+        "bar_seconds": 60,
+        "sessions": [str(day) for day in shown],
+        "stored_to": rows[-1].bar_time.isoformat(),
+        "bars": candles,
+        "forecast": {"status": "no_bars", "horizon": horizon},
+        "fetched_at": datetime.now(UTC).isoformat(),
+    }
+    fit_rows = [
+        (row.bar_time, float(row.close))
+        for day in days[-MINUTE_FIT_SESSIONS:]
+        for row in by_day[day]
+    ]
+    grid, closes = _minute_grid(fit_rows)
+    if len(closes) < MIN_BARS:
+        result["forecast"] = {
+            "status": "warming_up",
+            "horizon": horizon,
+            "minutes": int(len(closes)),
+            "minutes_needed": MIN_BARS,
+        }
+        return result
+    fit = fit_walk(closes, horizon, unit="minute")
+    fit.pop("last_close")
+    minute_volatility = fit.pop("sigma")
+    result["forecast"] = {
+        "status": "ok",
+        "horizon": horizon,
+        "start_time": int(grid[-1]),
+        "times": [int(grid[-1]) + 60 * k for k in range(1, horizon + 1)],
+        "last_close": float(closes[-1]),
+        "minute_volatility": minute_volatility,
         **fit,
     }
     return result

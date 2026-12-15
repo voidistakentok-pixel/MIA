@@ -11,6 +11,9 @@ const QUOTE_MS = 15000;
 const TAPE_MS = 2000;
 /* Seconds of forecast drawn ahead of the last trade. */
 const HORIZON = 60;
+/* Minute bars are refreshed every minute; the forecast covers the next MINUTE_HORIZON minutes. */
+const MINUTE_MS = 60000;
+const MINUTE_HORIZON = 30;
 const RANGES: [string, number | null][] = [
   ['3M', 63],
   ['6M', 126],
@@ -69,7 +72,7 @@ export default function Stocks() {
 
 function StockView({ symbols }: { symbols: Row[] }) {
   const [symbol, setSymbol] = useState<string>(symbols[0].symbol);
-  const [tab, setTab] = useState<'live' | 'daily'>('live');
+  const [tab, setTab] = useState<'live' | 'minute' | 'daily'>('live');
   const listing = symbols.find((s) => s.symbol === symbol);
   return (
     <>
@@ -85,6 +88,9 @@ function StockView({ symbols }: { symbols: Row[] }) {
           <button type="button" className="btn" aria-pressed={tab === 'live'} onClick={() => setTab('live')}>
             Live
           </button>
+          <button type="button" className="btn" aria-pressed={tab === 'minute'} onClick={() => setTab('minute')}>
+            Minute bars
+          </button>
           <button type="button" className="btn" aria-pressed={tab === 'daily'} onClick={() => setTab('daily')}>
             Daily and forecast
           </button>
@@ -94,7 +100,9 @@ function StockView({ symbols }: { symbols: Row[] }) {
           in the daily view.
         </Sub>
       </Card>
-      {tab === 'live' ? <LivePanel symbol={symbol} /> : <DailyPanel symbol={symbol} />}
+      {tab === 'live' ? <LivePanel symbol={symbol} /> : null}
+      {tab === 'minute' ? <MinutePanel symbol={symbol} /> : null}
+      {tab === 'daily' ? <DailyPanel symbol={symbol} /> : null}
     </>
   );
 }
@@ -127,8 +135,8 @@ function bandLines(start: Time, lastClose: number, times: Time[], band: Band): P
 
 const EMPTY = { candles: [] as Candle[], volume: [] as Volume[], forecast: [] as Candle[], guides: [] as Point[][] };
 
-/* Per-second bars from the trade stream, with the forecast for the next HORIZON seconds. */
-function secondSeries(tape: Row | null) {
+/* Intraday bars (per-second from the trade stream, or per-minute from storage), with the forecast after the last bar. */
+function intradaySeries(tape: Row | null) {
   const bars: Row[] = tape?.bars ?? [];
   const candles: Candle[] = bars.map((b) => ({ time: b.time as Time, open: b.open, high: b.high, low: b.low, close: b.close }));
   const volume: Volume[] = bars.map((b) => ({ time: b.time as Time, value: b.volume, up: b.close >= b.open }));
@@ -163,7 +171,7 @@ function LivePanel({ symbol }: { symbol: string }) {
   const tape = usePoll<Row>(`/api/stocks/${symbol}/seconds?horizon=${HORIZON}`, TAPE_MS);
   const q = quote.data;
   const t = tape.data;
-  const chart = useMemo(() => secondSeries(t), [t]);
+  const chart = useMemo(() => intradaySeries(t), [t]);
   const fc: Row | null = t?.forecast?.status === 'ok' ? t.forecast : null;
   const kpis: Kpi[] = q
     ? [
@@ -226,6 +234,80 @@ function LivePanel({ symbol }: { symbol: string }) {
           The stream runs while the server is awake, so the chart refills after a restart. Refreshed {clock(tape.at)}, quote{' '}
           {clock(quote.at)}. Feed: {q?.feed ?? t?.feed ?? '—'}, which covers IEX trades only, so prices and volume can differ from the
           consolidated quotes TradingView shows.
+        </Sub>
+      </Card>
+    </>
+  );
+}
+
+/* One-minute candles from the stored IEX history, refreshed every minute, with the forecast for the next MINUTE_HORIZON minutes. */
+function MinutePanel({ symbol }: { symbol: string }) {
+  const data = usePoll<Row>(`/api/stocks/${symbol}/minutes?horizon=${MINUTE_HORIZON}`, MINUTE_MS);
+  const d = data.data;
+  const chart = useMemo(() => intradaySeries(d), [d]);
+  const bars: Row[] = d?.bars ?? [];
+  const last = bars[bars.length - 1];
+  const fc: Row | null = d?.forecast?.status === 'ok' ? d.forecast : null;
+  const kpis: Kpi[] = [];
+  if (last) {
+    kpis.push({
+      label: 'Last minute close',
+      value: num(last.close),
+      note: localStamp(new Date(last.time * 1000).toISOString()),
+    });
+  }
+  if (fc) {
+    const end = fc.median.length - 1;
+    const median = fc.median[end] as number;
+    const band80 = fc.bands['80'];
+    kpis.push(
+      {
+        label: `Median in ${fc.horizon} minutes`,
+        value: num(median),
+        note: `${signed(((median / fc.last_close) - 1) * 100)}% from ${num(fc.last_close)}`,
+      },
+      {
+        label: '80% range at end of horizon',
+        value: `${num(band80.low[end])} to ${num(band80.high[end])}`,
+        note: `${fc.horizon} minutes ahead`,
+      },
+      {
+        label: 'Minute volatility',
+        value: pct(fc.minute_volatility, 3),
+        note: 'standard deviation of one-minute returns',
+      }
+    );
+  }
+  return (
+    <>
+      {data.error && !d ? <ErrorNotice error={data.error} title="Minute bars unavailable" /> : null}
+      {data.error && d ? <Notice kind="warn" title="Refresh failed" body={`${data.error}. Showing the last bars.`} /> : null}
+      {kpis.length ? <Kpis items={kpis} /> : null}
+      <Card title={`${symbol} · minute candles and forecast`}>
+        {d && d.forecast?.status === 'warming_up' ? (
+          <Notice
+            kind="info"
+            title="Forecast warming up"
+            body={`The forecast starts after ${d.forecast.minutes_needed} stored minutes; there are ${d.forecast.minutes} so far.`}
+          />
+        ) : null}
+        <TradingChart
+          label={`${symbol} minute candles and forecast`}
+          height={520}
+          seconds={false}
+          minutes
+          fitKey={symbol}
+          candles={chart.candles}
+          volume={chart.volume}
+          forecast={chart.forecast}
+          guides={chart.guides}
+        />
+        <Sub>
+          Finished one-minute candles from the stored Alpaca IEX history, for {d?.sessions?.length ? d.sessions.join(', ') : '—'},
+          in your local time zone. Stored through {d?.stored_to ? localStamp(d.stored_to) : '—'}. Blue candles are the forecast for the
+          next {MINUTE_HORIZON} minutes: each body is the median move and each wick reaches the 80% range; the dotted lines are the 95%
+          range. Refreshed {clock(data.at)}. Feed: {d?.feed ?? '—'}, which covers IEX trades only, so prices and volume can differ from
+          the consolidated quotes TradingView shows.
         </Sub>
       </Card>
     </>

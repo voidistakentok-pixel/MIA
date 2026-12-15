@@ -1,0 +1,41 @@
+# Stores one-minute stock bars (Alpaca IEX) in the production database during the US trading day.
+# Each run re-reads the last few days, so a missed slot is filled by the next one.
+# Manual runs can backfill up to 90 days, the retention window.
+name: minutes
+
+on:
+  schedule:
+    # Every 30 minutes from 13:00 to 21:30 UTC, weekdays, which covers the New York session.
+    - cron: "*/30 13-21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Calendar days of 1-minute bars to fetch (1-90)"
+        required: false
+        default: "2"
+
+concurrency:
+  group: mia-minutes
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MIA_APP_ENV: production
+      MIA_LOG_JSON: "true"
+      MIA_DATA_DIR: /tmp/mia-data
+      MIA_DATABASE_URL: ${{ secrets.MIA_DATABASE_URL }}
+      MIA_ALPACA_KEY_ID: ${{ secrets.MIA_ALPACA_KEY_ID }}
+      MIA_ALPACA_SECRET_KEY: ${{ secrets.MIA_ALPACA_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --no-dev
+      - name: Store one-minute bars
+        env:
+          DAYS: ${{ inputs.days || '2' }}
+        run: uv run mia minutes ingest --days "$DAYS"

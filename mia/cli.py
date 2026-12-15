@@ -1,5 +1,6 @@
 """Command-line entry point: ``mia sources``, ``mia ingest``, ``mia replay``, ``mia runs``,
-``mia research``, ``mia forecast``, ``mia agents``, ``mia autonomous``, ``mia schedule``.
+``mia research``, ``mia forecast``, ``mia agents``, ``mia autonomous``, ``mia schedule``,
+``mia minutes``.
 
 Every command prints JSON to stdout so results can be piped into other tools.
 """
@@ -35,7 +36,9 @@ from mia.ingestion.base import FetchOptions, SourceAdapter, registry
 from mia.ingestion.raw_store import RawStore
 from mia.ingestion.runner import run_live, run_replay
 from mia.ingestion.scheduler import run_schedule
+from mia.ingestion.sources.alpaca import AlpacaDailyBars
 from mia.logging_config import configure_logging
+from mia.market.minute import ingest_minutes
 from mia.research.autonomous.runner import monitor_validated, run_autonomous
 from mia.research.runner import run_research
 
@@ -274,6 +277,18 @@ async def _cmd_autonomous(
     )
 
 
+async def _cmd_minutes(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
+    sessions = create_session_factory(engine)
+    symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    symbols = symbols or list(AlpacaDailyBars.default_targets)
+    if not 1 <= args.days <= 90:
+        raise SystemExit("error: --days must be between 1 and 90")
+    summary = await ingest_minutes(sessions, settings, symbols, args.days)
+    _emit(summary.to_dict())
+    if summary.failed:
+        raise SystemExit(1)
+
+
 async def _cmd_agents(settings: Settings, engine: AsyncEngine, args: argparse.Namespace) -> None:
     sessions = create_session_factory(engine)
     if args.action == "ask":
@@ -355,6 +370,15 @@ def build_parser() -> argparse.ArgumentParser:
     autonomous.add_argument("action", choices=["run", "monitor", "list", "show"])
     autonomous.add_argument("run_id", nargs="?", help="for show: a run_id")
     autonomous.add_argument("--limit", type=int, default=20)
+
+    minutes = sub.add_parser("minutes", help="fetch one-minute stock bars from Alpaca (IEX)")
+    minutes.add_argument("action", choices=["ingest"])
+    minutes.add_argument(
+        "--symbols",
+        default="",
+        help="comma-separated symbols; default is the Alpaca daily-bar universe",
+    )
+    minutes.add_argument("--days", type=int, default=5, help="calendar days to request")
     return parser
 
 
@@ -368,6 +392,7 @@ _COMMANDS = {
     "forecast": _cmd_forecast,
     "agents": _cmd_agents,
     "autonomous": _cmd_autonomous,
+    "minutes": _cmd_minutes,
 }
 
 
