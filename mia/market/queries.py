@@ -151,10 +151,14 @@ async def get_asset(session: AsyncSession, asset_id: uuid.UUID) -> dict[str, Any
 
 
 async def price_sources(session: AsyncSession, asset_id: uuid.UUID, as_of: datetime) -> list[str]:
-    stmt = select(distinct(MarketPrice.source_code)).where(
-        MarketPrice.asset_id == asset_id,
-        MarketPrice.adjustment == "raw",
-        MarketPrice.first_available <= as_of,
+    stmt = (
+        select(MarketPrice.source_code)
+        .where(
+            MarketPrice.asset_id == asset_id,
+            MarketPrice.adjustment == "raw",
+            MarketPrice.first_available <= as_of,
+        )
+        .distinct()
     )
     return sorted((await session.execute(stmt)).scalars().all())
 
@@ -245,9 +249,13 @@ async def load_actions(session: AsyncSession, asset_id: uuid.UUID, as_of: dateti
 
 
 async def index_sources(session: AsyncSession, index_id: uuid.UUID, as_of: datetime) -> list[str]:
-    stmt = select(distinct(IndexMembership.source_code)).where(
-        IndexMembership.index_asset_id == index_id,
-        IndexMembership.first_available <= as_of,
+    stmt = (
+        select(IndexMembership.source_code)
+        .where(
+            IndexMembership.index_asset_id == index_id,
+            IndexMembership.first_available <= as_of,
+        )
+        .distinct()
     )
     return sorted((await session.execute(stmt)).scalars().all())
 
