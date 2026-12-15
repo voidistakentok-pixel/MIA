@@ -416,6 +416,17 @@ async def seconds(
     return result
 
 
+# Regular US equity session in New York time, as minutes after midnight. Extended-hours bars are
+# stored but not shown or fitted: IEX prints are sparse outside 09:30-16:00 and would skew the fit.
+REGULAR_OPEN_MIN = 9 * 60 + 30
+REGULAR_CLOSE_MIN = 16 * 60
+
+
+def _regular_session(when: datetime) -> bool:
+    local = when.astimezone(NEW_YORK)
+    return REGULAR_OPEN_MIN <= local.hour * 60 + local.minute < REGULAR_CLOSE_MIN
+
+
 def _minute_grid(bars: list[tuple[datetime, float]]) -> tuple[np.ndarray, np.ndarray]:
     """One close per minute within each session; minutes without trades carry the last close.
 
@@ -444,7 +455,7 @@ async def minutes(
     sessions: Annotated[int, Query(ge=1, le=MINUTE_MAX_SESSIONS)] = MINUTE_FIT_SESSIONS,
     horizon: Annotated[int, Query(ge=1, le=120)] = 30,
 ) -> dict:
-    """One-minute bars from the stored IEX history, for the last few sessions, plus a forecast.
+    """One-minute bars from the stored IEX history, regular session only, plus a forecast.
 
     The forecast is fitted to the last two sessions and projects the next `horizon` minutes.
     """
@@ -467,9 +478,11 @@ async def minutes(
         )
         .order_by(MinuteBar.bar_time)
     )
-    rows = (await session.execute(stmt)).all()
+    rows = [row for row in (await session.execute(stmt)).all() if _regular_session(row.bar_time)]
     if not rows:
-        raise HTTPException(404, f"no stored minute bars for {sym} in the last 30 days")
+        raise HTTPException(
+            404, f"no stored regular-session minute bars for {sym} in the last 30 days"
+        )
     by_day: dict[date, list[Any]] = {}
     for row in rows:
         by_day.setdefault(row.bar_time.astimezone(NEW_YORK).date(), []).append(row)

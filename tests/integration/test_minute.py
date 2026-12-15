@@ -5,6 +5,7 @@ Requires MIA_TEST_DATABASE_URL (disposable database). Alpaca is replaced by a mo
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import httpx
 import numpy as np
@@ -19,6 +20,8 @@ from tests.integration.test_stocks_api import _routes, _seed_equity
 pytest_plugins = ["tests.integration.test_stocks_api"]
 
 pytestmark = pytest.mark.integration
+
+NEW_YORK = ZoneInfo("America/New_York")
 
 NOW = datetime(2026, 12, 14, 15, 30, 45, tzinfo=UTC)
 
@@ -103,9 +106,11 @@ async def test_ingest_reports_missing_listing_and_deletes_old_rows(stocks):
 
 
 def _seed_sessions(factory, asset_id, sessions: int, source: str = "ALPACA") -> list[float]:
-    """Seed ``sessions`` consecutive days of 390 minutes starting 13:30 UTC; returns the closes."""
-    base = (datetime.now(UTC) - timedelta(days=3)).replace(
-        hour=13, minute=30, second=0, microsecond=0
+    """Seed ``sessions`` days of 390 regular-session minutes from 09:30 New York time."""
+    base = (
+        (datetime.now(NEW_YORK) - timedelta(days=3))
+        .replace(hour=9, minute=30, second=0, microsecond=0)
+        .astimezone(UTC)
     )
     closes: list[float] = []
     rows = []
@@ -155,6 +160,32 @@ async def test_minutes_endpoint_returns_sessions_and_forecast(stocks):
     assert forecast["times"][0] == forecast["start_time"] + 60
     assert set(forecast["bands"]) == {"50", "80", "95"}
     assert forecast["minute_volatility"] > 0
+
+
+async def test_minutes_endpoint_leaves_out_extended_hours(stocks):
+    client, factory, _ = stocks
+    asset_id = await _seed_equity(factory, "ABCD", [10.0])
+    rows, _ = _seed_sessions(factory, asset_id, 1)
+    for stamp in (rows[0].bar_time - timedelta(hours=2), rows[-1].bar_time + timedelta(minutes=30)):
+        rows.append(
+            MinuteBar(
+                asset_id=asset_id,
+                bar_time=stamp,
+                source_code="ALPACA",
+                open=Decimal("10"),
+                high=Decimal("10"),
+                low=Decimal("10"),
+                close=Decimal("10"),
+                volume=Decimal("1"),
+                ingested_at=stamp,
+            )
+        )
+    async with factory() as s:
+        s.add_all(rows)
+        await s.commit()
+    body = (await client.get("/api/stocks/ABCD/minutes")).json()
+    assert len(body["bars"]) == 390
+    assert body["forecast"]["status"] == "ok"
 
 
 async def test_minutes_endpoint_limits_shown_sessions(stocks):

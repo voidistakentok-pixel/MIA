@@ -303,8 +303,8 @@ function MinutePanel({ symbol }: { symbol: string }) {
           guides={chart.guides}
         />
         <Sub>
-          Finished one-minute candles from the stored Alpaca IEX history, for {d?.sessions?.length ? d.sessions.join(', ') : '—'},
-          in your local time zone. Stored through {d?.stored_to ? localStamp(d.stored_to) : '—'}. Blue candles are the forecast for the
+          Finished one-minute candles from the stored Alpaca IEX history, regular session only (9:30 to 16:00 New York), for{' '}
+          {d?.sessions?.length ? d.sessions.join(', ') : '—'}, in your local time zone. Stored through {d?.stored_to ? localStamp(d.stored_to) : '—'}. Blue candles are the forecast for the
           next {MINUTE_HORIZON} minutes: each body is the median move and each wick reaches the 80% range; the dotted lines are the 95%
           range. Refreshed {clock(data.at)}. Feed: {d?.feed ?? '—'}, which covers IEX trades only, so prices and volume can differ from
           the consolidated quotes TradingView shows.
