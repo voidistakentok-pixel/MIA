@@ -13,12 +13,20 @@ from mia.agents.roster import ROSTER
 
 TOPIC_RULES: dict[str, tuple[str, tuple[str, ...]]] = {
     "market": (
-        r"\b(price|prices|stock|stocks|index|trend|volatility|regime|regimes|market)\b",
+        r"\b(price|prices|stock|stocks|index|trend|volatility|regime|regimes|market|industr\w*|sectors?)\b",
         ("market_historian", "technical_researcher"),
     ),
     "macro": (
-        r"\b(inflation|cpi|rates?|unemployment|payrolls?|gdp|treasur\w*|yields?|fed|macro)\b",
+        r"\b(inflation|cpi|rates?|unemployment|payrolls?|gdp|treasur\w*|yields?|fed|macro|economic\w*|economy)\b",
         ("macro_researcher",),
+    ),
+    "analogs": (
+        r"\b(resembl\w*|similar\w*|analog\w*|comparable)\b",
+        ("market_historian", "pattern_discovery"),
+    ),
+    "explanations": (
+        r"\b(alternatives?|explanations?|evidence|supports?|confound\w*)\b",
+        ("risk_researcher", "quantitative_researcher"),
     ),
     "company": (
         r"\b(company|companies|earnings|revenue|filings?|sec|10-k|10-q|cik|balance sheet)\b",

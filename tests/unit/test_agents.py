@@ -85,6 +85,31 @@ def test_macro_question_routes_to_macro_and_always_ends_with_validation():
     assert plan.agents[-1] == "independent_validation"
 
 
+def test_latest_economic_data_routes_to_macro():
+    plan = classify("What changed in the latest economic data?")
+    assert "macro" in plan.topics
+    assert "macro_researcher" in plan.agents
+
+
+def test_industries_question_routes_to_market_and_relationship():
+    plan = classify("Which industries have strong relationships with rate changes?")
+    assert "market" in plan.topics
+    assert "relationship" in plan.topics
+
+
+def test_historical_analog_question_routes_to_analogs():
+    plan = classify("What historical market conditions resemble the current environment?")
+    assert "analogs" in plan.topics
+    assert "market_historian" in plan.agents
+
+
+def test_evidence_and_alternative_explanation_questions_route_to_explanations():
+    plan = classify("What evidence supports this finding and what alternative explanations exist?")
+    assert "explanations" in plan.topics
+    assert "risk_researcher" in plan.agents
+    assert plan.agents[-1] == "independent_validation"
+
+
 def test_question_without_keywords_uses_general_roster():
     plan = classify("Tell me something useful")
     assert plan.topics == ("general",)
