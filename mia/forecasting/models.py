@@ -176,9 +176,11 @@ def _garch_vol(ds: Dataset, rows: np.ndarray, params: dict[str, float] | None) -
         return np.full(len(rows), np.nan)
     omega, alpha, beta = params["omega"], params["alpha"], params["beta"]
     ret = ds.ret
-    last = int(rows.max())
+    first, last = int(rows.min()), int(rows.max())
     s2 = np.empty(last + 1)
-    s2[0] = max(float(np.var(ret[: last + 1])), 1e-12)
+    # Seed from returns known before the block, never from returns later in it.
+    seed = float(np.var(ret[:first])) if first > 0 else 0.0
+    s2[0] = max(seed, 1e-12)
     for t in range(1, last + 1):
         s2[t] = omega + alpha * ret[t - 1] ** 2 + beta * s2[t - 1]
     sig_next = omega + alpha * ret[rows] ** 2 + beta * s2[rows]

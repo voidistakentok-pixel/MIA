@@ -196,6 +196,19 @@ def test_ols_recovers_an_exact_linear_relationship():
     assert np.allclose(_design(X)[:, 0], 1.0)
 
 
+def test_garch_volatility_does_not_use_returns_after_an_earlier_origin(volatility_ds):
+    train, test, cut = _split(volatility_ds)
+    model = Model(code="garch", kind="volatility")
+    model.fit(volatility_ds, train, cut)
+    rows = test[:20]
+    base = _garch_vol(volatility_ds, rows, model._state["params"])
+    later = copy.deepcopy(volatility_ds)
+    # Changing the last origin's own return must not move forecasts made at earlier origins.
+    later.ret[rows[-1]] += 0.5
+    moved = _garch_vol(later, rows, model._state["params"])
+    assert np.allclose(base[:-1], moved[:-1], equal_nan=True)
+
+
 def test_garch_is_not_fitted_on_too_short_a_sample():
     assert _fit_garch(np.linspace(-1, 1, 100)) is None
 
