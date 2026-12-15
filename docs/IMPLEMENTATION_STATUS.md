@@ -53,7 +53,7 @@ Last updated: equity pairs (P4-2) on split-adjusted closes; K16 resolved; K9 sub
 | P11-3 | Backup script with checksum; dump verified and tampered dump rejected | 11 | Done (`0544f77`) | `scripts/backup_db.sh` |
 | P11-4 | Dependency audit (51 packages, no known vulnerabilities) | 11 | Done (`0544f77`) | `scripts/audit_dependencies.sh` |
 | P11-5 | Dockerfile and `.dockerignore` | 11 | Done. Image built and run. The entrypoint starts as root only to fix volume ownership, then runs the app as UID 10001 (K1 closed) | `Dockerfile`, `docker-entrypoint.sh`, `.dockerignore` |
-| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | In progress. GoldAPI added. Render Blueprint (`render.yaml`) verified locally in Docker. Not deployed: needs the GitHub push and the Render steps below | `render.yaml`, `docs/PROVIDERS.md` |
+| P11-6 | More data, asset classes, further providers, cloud deployment | 11 | Deployed on a free route. API on Render free web service `mia-api` (`https://mia-api-4c80.onrender.com`, `/health/ready` ok). Database on Render free PostgreSQL `mia-database`, which expires 2027-01-13. Scheduler runs on GitHub Actions. GoldAPI added. `render.yaml` still describes paid plans and is not the live config | `render.yaml`, `docs/PROVIDERS.md` |
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
 | P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/src/App.tsx` |
 | P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
@@ -192,13 +192,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 ## Dependencies on decisions outside the code
 
 - Provider API keys (FRED, Alpaca, GoldAPI, Nasdaq Data Link): the user must create accounts. No keys have been invented. Alpaca needs the corrected secret (K16).
-- Cloud deployment (P11-6), Render. `render.yaml` defines `mia-api` (web; `/health/ready`; pre-deploy `alembic upgrade head`; disk `/app/data`) and `mia-scheduler` (worker; `mia schedule run`; its own disk). Nothing is deployed yet. Steps:
-  1. Push this repository to GitHub. Render builds from a connected repository. `.env` and `data/` are git-ignored and are not pushed.
-  2. Create PostgreSQL at https://dashboard.render.com (New, PostgreSQL). Copy its Internal Database URL and change the scheme to `postgresql+psycopg://`. The production guard rejects other schemes.
-  3. New, Blueprint, select the repository and branch `main`. Enter `MIA_DATABASE_URL` (both services), `MIA_CONTACT_EMAIL`, `MIA_FRED_API_KEY`, `MIA_ALPACA_KEY_ID` and `MIA_ALPACA_SECRET_KEY` (scheduler). `MIA_API_KEY` is generated; copy it from the mia-api Environment page. Do not set `MIA_GOLDAPI_KEY` (K17).
-  4. Suspend `mia-scheduler` until `mia-api` is Live. Migrations run in `mia-api`'s pre-deploy step; the worker must not start before the schema exists.
-  5. Check `https://<mia-api>.onrender.com/health/ready` returns 200. Then resume `mia-scheduler`.
-  6. Do not change the unrelated `athletesync-web` service.
+- Cloud deployment (P11-6), live on Render free plans. `mia-api` (web, `srv-dcg12mq9lscs73afckbg`) runs migrations at container start (`MIA_RUN_MIGRATIONS=true`, see `docker-entrypoint.sh`) and serves `/health/ready`. Free web services have no persistent disk, so stored files are not kept across restarts. The database is the free `mia-database` and expires 2027-01-13. Moving it to a paid plan or another host is deferred until the user asks. The scheduler is `.github/workflows/scheduler.yml` (daily 06:17 UTC on the public repository), because Render free background workers are not available. Do not change the unrelated `athletesync-web` service.
 - Any paid data vendor purchase requires a written evaluation first (see `docs/PROVIDERS.md`).
 - Docker is needed only for the Compose path. Homebrew PostgreSQL is the working local database.
 
