@@ -19,6 +19,8 @@ import Patterns from './sections/Patterns';
 import Regimes from './sections/Regimes';
 import Forecasts from './sections/Forecasts';
 import Stocks from './sections/Stocks';
+import StrategyLab from './sections/StrategyLab';
+import PaperTrading from './sections/PaperTrading';
 import ForecastAccuracy from './sections/ForecastAccuracy';
 import Agents from './sections/Agents';
 import Reports from './sections/Reports';
@@ -44,6 +46,8 @@ const SECTIONS: Section[] = [
   { id: 'patterns', group: 'Research', title: 'Hypotheses', blurb: 'Autonomous hypotheses from the latest run, each with its pair, lag and status. Validated means the pair passed the controlled holdout test. It is a research finding, not a trading signal.', View: Patterns },
   { id: 'regimes', group: 'Research', title: 'Market Regimes', blurb: 'Regime labels from the latest research run, one per model per day, with the model probability of the assigned label. Labels describe the state of the stored data; they are not forecasts.', View: Regimes },
   { id: 'stocks', group: 'Markets', title: 'Stock Chart and Forecast', blurb: 'Live five-minute candles with volume and the latest quote, and daily adjusted candles with a statistical price forecast for each stored equity. The forecast shows its own holdout evidence.', View: Stocks },
+  { id: 'strategy', group: 'Strategy', title: 'Strategy Lab', blurb: 'Test a simple rule on one stored equity with daily adjusted bars, fills at the next open and a cost per trade. Settings are chosen on the earlier period only; the holdout is reported separately and compared with buy and hold.', View: StrategyLab },
+  { id: 'paper', group: 'Strategy', title: 'Paper Trading', blurb: 'Simulated accounts with a kill switch, position and drawdown limits, and a full order and audit trail. Fills use stored closing prices. Nothing is sent to a broker.', View: PaperTrading },
   { id: 'forecasts', group: 'Forecasting', title: 'Forecasts', blurb: 'Forecast models from the latest run, by target. The chart compares holdout predictions with realised values. Models that failed their gates are listed with the reasons.', View: Forecasts },
   { id: 'forecast-accuracy', group: 'Forecasting', title: 'Forecast Accuracy', blurb: 'Holdout scores for each model against its target benchmark. Skill is 1 minus the model MSE divided by the benchmark MSE, so above zero means lower error than the benchmark. The Diebold-Mariano p-value tests whether that difference is distinguishable from noise; q is adjusted for multiple testing.', View: ForecastAccuracy },
   { id: 'agents', group: 'Agents', title: 'Agent Desk', blurb: 'Ask a question. Agents answer only from stored, dated evidence and list what they could not establish. Each question is saved as a run with its report.', View: Agents },

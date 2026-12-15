@@ -251,3 +251,42 @@ async def test_seconds_reports_warming_up_then_forecasts(stocks):
     assert set(fc["bands"]) == {"50", "80", "95"}
     assert fc["direction"]["status"] in {"call", "none"}
     assert body["stream"] == "idle"
+
+
+async def test_strategy_rules_catalog(stocks):
+    client, _, _ = stocks
+    body = (await client.get("/api/strategy/rules")).json()
+    assert {r["name"] for r in body["rules"]} == {
+        "sma_cross",
+        "rsi_reversion",
+        "donchian_breakout",
+    }
+    assert body["min_bars"] == 400
+
+
+async def test_strategy_backtest_reports_holdout(stocks):
+    from mia.strategy.backtest import MIN_BARS
+
+    client, factory, _ = stocks
+    closes = [100.0 * (1.0004**i) * (1.0 + 0.02 * ((i // 7) % 2)) for i in range(MIN_BARS + 20)]
+    await _seed_equity(factory, "ABCD", closes)
+    body = (await client.get("/api/strategy/ABCD/backtest", params={"rule": "sma_cross"})).json()
+    assert body["symbol"] == "ABCD"
+    assert body["source"] == "ALPACA"
+    assert body["configs_tried"] == 8
+    assert body["out_of_sample"]["strategy"]["days"] > 0
+    assert len(body["equity"]["strategy"]) == len(body["equity"]["dates"]) == len(closes)
+    assert body["caveats"]
+
+
+async def test_strategy_backtest_short_history_and_bad_rule(stocks):
+    client, factory, _ = stocks
+    await _seed_equity(factory, "ABCD", [10.0, 11.0, 12.0])
+    short = await client.get("/api/strategy/ABCD/backtest")
+    assert short.status_code == 422
+    assert (
+        await client.get("/api/strategy/ABCD/backtest", params={"rule": "nope"})
+    ).status_code == 422
+    assert (
+        await client.get("/api/strategy/ABCD/backtest", params={"cost_bps": 999})
+    ).status_code == 422

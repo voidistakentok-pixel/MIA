@@ -879,3 +879,102 @@ class ResearchMonitorCheck(Base):
     p_value: Mapped[float | None] = mapped_column(Double, nullable=True)
     q_value: Mapped[float | None] = mapped_column(Double, nullable=True)
     data_hash: Mapped[str] = mapped_column(String(64))
+
+
+PAPER_SIDES = ("buy", "sell")
+PAPER_ORDER_STATUSES = ("filled", "rejected")
+PAPER_EVENT_KINDS = ("account_created", "kill_switch_on", "kill_switch_off")
+
+
+class PaperAccount(Base, TimestampMixin):
+    """Simulated account. Cash never goes negative; the kill switch blocks every order."""
+
+    __tablename__ = "paper_accounts"
+    __table_args__ = (
+        CheckConstraint("starting_cash > 0", name="starting_cash_positive"),
+        CheckConstraint("cash >= 0", name="cash_non_negative"),
+        CheckConstraint("fee_bps >= 0 AND fee_bps <= 100", name="fee_bps_range"),
+        CheckConstraint(
+            "max_position_fraction > 0 AND max_position_fraction <= 1", name="position_fraction"
+        ),
+        CheckConstraint(
+            "max_drawdown_fraction > 0 AND max_drawdown_fraction < 1", name="drawdown_fraction"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    starting_cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    cash: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    fee_bps: Mapped[Decimal] = mapped_column(Numeric(8, 3))
+    max_position_fraction: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    max_drawdown_fraction: Mapped[Decimal] = mapped_column(Numeric(6, 4))
+    peak_equity: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    kill_switch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class PaperPosition(Base, TimestampMixin):
+    __tablename__ = "paper_positions"
+    __table_args__ = (
+        UniqueConstraint("account_id", "asset_id", name="uq_paper_positions_account_asset"),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("avg_cost > 0", name="avg_cost_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="CASCADE"), index=True
+    )
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    avg_cost: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+
+
+class PaperOrder(Base):
+    """Append-only order log: filled and rejected orders both kept, with the reason."""
+
+    __tablename__ = "paper_orders"
+    __table_args__ = (
+        CheckConstraint(_in_list("side", PAPER_SIDES), name="side"),
+        CheckConstraint(_in_list("status", PAPER_ORDER_STATUSES), name="status"),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("status = 'rejected' OR price IS NOT NULL", name="filled_has_price"),
+        Index("ix_paper_orders_account_created", "account_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="RESTRICT")
+    )
+    asset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assets.id", ondelete="RESTRICT"))
+    side: Mapped[str] = mapped_column(String(8))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    status: Mapped[str] = mapped_column(String(12))
+    reject_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    price_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    price_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    notional: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0, server_default="0")
+    fee: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0, server_default="0")
+    realized_pnl: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    cash_after: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class PaperEvent(Base):
+    """Audit trail for account-level changes such as the kill switch."""
+
+    __tablename__ = "paper_events"
+    __table_args__ = (CheckConstraint(_in_list("kind", PAPER_EVENT_KINDS), name="kind"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="RESTRICT"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
