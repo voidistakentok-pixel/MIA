@@ -23,6 +23,7 @@ from mia.api import (
     forecasting,
     macro,
     research,
+    stocks,
 )
 from mia.api.live import install_live
 from mia.api.metrics import install_metrics
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(agents.router)
     app.include_router(autonomous.router)
     app.include_router(dashboard.router)
+    app.include_router(stocks.router)
     if WEB_DIR.is_dir():
         app.mount("/app", StaticFiles(directory=WEB_DIR, html=True), name="dashboard")
     else:

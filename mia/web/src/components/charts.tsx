@@ -36,7 +36,7 @@ function loadPlotly(): Promise<typeof PlotlyNs> {
 }
 
 /* Plotly container. The chart is drawn after mount and removed on unmount. */
-function Plot({ data, layout, height, label }: { data: Data[]; layout: Partial<Layout>; height: number; label: string }) {
+export function Plot({ data, layout, height, label }: { data: Data[]; layout: Partial<Layout>; height: number; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
