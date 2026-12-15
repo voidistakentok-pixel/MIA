@@ -1,19 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { Data, Layout } from 'plotly.js-dist-min';
+import { useMemo, useState, useEffect } from 'react';
+import type { Time } from 'lightweight-charts';
 import { api, errorText } from '../lib/api';
 import { int, num, pct, pval, signed, type Row } from '../lib/format';
 import { useLoad } from '../lib/useLoad';
-import { Plot } from '../components/charts';
+import { TradingChart, type Candle, type Point, type Volume } from '../components/TradingChart';
 import { Card, Sub, Notice, ErrorNotice, Kpis, Async, DataTable, type Kpi } from '../components/ui';
 
-/* Candle colours follow the TradingView convention (green up, red down) on both themes. */
-const UP = '#26a69a';
-const DOWN = '#ef5350';
-const FORECAST = '#2962ff';
-const GRID = 'rgba(138, 148, 163, 0.2)';
-const MUTED = '#8a94a3';
 const QUOTE_MS = 15000;
-const BARS_MS = 60000;
+/* The live feed is polled every two seconds; each poll redraws the candles. */
+const TAPE_MS = 2000;
+/* Seconds of forecast drawn ahead of the last trade. */
+const HORIZON = 60;
 const RANGES: [string, number | null][] = [
   ['3M', 63],
   ['6M', 126],
@@ -102,14 +99,72 @@ function StockView({ symbols }: { symbols: Row[] }) {
   );
 }
 
-/* Five-minute candles with volume, a live last-price line and a quote strip. */
+type Band = { low: number[]; high: number[] };
+
+/* One forecast candle per step. The body runs from the previous median to this step's median; the wick reaches the 80% band. */
+function forecastCandles(times: Time[], lastClose: number, median: number[], band: Band): Candle[] {
+  return times.map((time, k) => {
+    const open = k === 0 ? lastClose : median[k - 1];
+    const close = median[k];
+    return {
+      time,
+      open,
+      close,
+      high: Math.max(open, close, band.high[k]),
+      low: Math.min(open, close, band.low[k]),
+    };
+  });
+}
+
+/* Dotted lines for the 95% band, joined to the last actual price. */
+function bandLines(start: Time, lastClose: number, times: Time[], band: Band): Point[][] {
+  const head = { time: start, value: lastClose };
+  return [
+    [head, ...times.map((time, k) => ({ time, value: band.low[k] }))],
+    [head, ...times.map((time, k) => ({ time, value: band.high[k] }))],
+  ];
+}
+
+const EMPTY = { candles: [] as Candle[], volume: [] as Volume[], forecast: [] as Candle[], guides: [] as Point[][] };
+
+/* Per-second bars from the trade stream, with the forecast for the next HORIZON seconds. */
+function secondSeries(tape: Row | null) {
+  const bars: Row[] = tape?.bars ?? [];
+  const candles: Candle[] = bars.map((b) => ({ time: b.time as Time, open: b.open, high: b.high, low: b.low, close: b.close }));
+  const volume: Volume[] = bars.map((b) => ({ time: b.time as Time, value: b.volume, up: b.close >= b.open }));
+  const fc: Row | null = tape?.forecast?.status === 'ok' ? tape.forecast : null;
+  if (!fc) return { ...EMPTY, candles, volume };
+  const times = (fc.times as number[]).map((t) => t as Time);
+  return {
+    candles,
+    volume,
+    forecast: forecastCandles(times, fc.last_close, fc.median, fc.bands['80']),
+    guides: bandLines(fc.start_time as Time, fc.last_close, times, fc.bands['95']),
+  };
+}
+
+/* Daily candles with the forecast drawn over them. */
+function dailySeries(bars: Row[], fc: Row | null) {
+  const candles: Candle[] = bars.map((b) => ({ time: String(b.price_date), open: b.open, high: b.high, low: b.low, close: b.close }));
+  const volume: Volume[] = bars.map((b) => ({ time: String(b.price_date), value: b.volume, up: b.close >= b.open }));
+  if (!fc) return { ...EMPTY, candles, volume };
+  const times = (fc.dates as string[]).map((d) => d as Time);
+  return {
+    candles,
+    volume,
+    forecast: forecastCandles(times, fc.last_close, fc.median, fc.bands['80']),
+    guides: bandLines(String(fc.last_date), fc.last_close, times, fc.bands['95']),
+  };
+}
+
+/* Live per-second candles, in the TradingView layout, with the forecast drawn as candles over the last trades. */
 function LivePanel({ symbol }: { symbol: string }) {
   const quote = usePoll<Row>(`/api/stocks/${symbol}/live`, QUOTE_MS);
-  const bars = usePoll<Row>(`/api/stocks/${symbol}/intraday`, BARS_MS);
-  const price = quote.data?.price ?? null;
-  const rows = bars.data?.bars ?? [];
-  const chart = useMemo(() => intradayChart(rows, price), [rows, price]);
+  const tape = usePoll<Row>(`/api/stocks/${symbol}/seconds?horizon=${HORIZON}`, TAPE_MS);
   const q = quote.data;
+  const t = tape.data;
+  const chart = useMemo(() => secondSeries(t), [t]);
+  const fc: Row | null = t?.forecast?.status === 'ok' ? t.forecast : null;
   const kpis: Kpi[] = q
     ? [
         { label: 'Last trade', value: num(q.price), note: q.trade_time ? localStamp(q.trade_time) : undefined },
@@ -123,96 +178,61 @@ function LivePanel({ symbol }: { symbol: string }) {
         { label: 'Session volume', value: int(q.day.volume) },
       ]
     : [];
+  const forecastKpis: Kpi[] = fc
+    ? [
+        {
+          label: `Forecast in ${HORIZON} s`,
+          value: num(fc.median[fc.median.length - 1]),
+          note: `80% range ${num(fc.bands['80'].low[fc.median.length - 1])} to ${num(fc.bands['80'].high[fc.median.length - 1])}`,
+        },
+        {
+          label: 'Direction call',
+          value: fc.direction?.status === 'call' ? (fc.direction.direction === 'up' ? 'Up' : 'Down') : 'None',
+          note: fc.direction?.status === 'call' ? 'backed by a holdout test' : 'not supported by the holdout test',
+        },
+      ]
+    : [];
   return (
     <>
       {quote.error && !q ? <ErrorNotice error={quote.error} title="Quote unavailable" /> : null}
       {quote.error && q ? <Notice kind="warn" title="Quote refresh failed" body={`${quote.error}. Showing the last quote.`} /> : null}
-      {kpis.length ? <Kpis items={kpis} /> : null}
-      <Card title={bars.data ? `5-minute bars · session ${bars.data.session_date}` : '5-minute bars'}>
-        {bars.error && !bars.data ? <ErrorNotice error={bars.error} title="Intraday bars unavailable" /> : null}
-        {bars.data && rows.length === 0 ? <Notice kind="info" title="No bars yet" body="The latest session has no 5-minute bars." /> : null}
-        {chart ? <Plot data={chart.data} layout={chart.layout} height={460} label={`${symbol} 5-minute candles`} /> : null}
+      {kpis.length ? <Kpis items={[...kpis, ...forecastKpis]} /> : null}
+      <Card title={`${symbol} · per-second candles and forecast`}>
+        {tape.error && !t ? <ErrorNotice error={tape.error} title="Live candles unavailable" /> : null}
+        {t && t.forecast?.status === 'warming_up' ? (
+          <Notice
+            kind="info"
+            title="Forecast warming up"
+            body={`The forecast starts after ${t.forecast.seconds_needed} seconds of trades; there are ${t.forecast.seconds} so far.`}
+          />
+        ) : null}
+        {t && t.forecast?.status === 'no_trades' ? (
+          <Notice kind="info" title="No trades yet" body="The stream has not delivered a trade for this symbol yet." />
+        ) : null}
+        {t?.last_error ? <Notice kind="warn" title="Stream error" body={t.last_error} /> : null}
+        <TradingChart
+          label={`${symbol} per-second candles and forecast`}
+          height={520}
+          seconds
+          fitKey={symbol}
+          candles={chart.candles}
+          volume={chart.volume}
+          forecast={chart.forecast}
+          guides={chart.guides}
+        />
         <Sub>
-          Refreshed {clock(bars.at)}. Quote refreshed {clock(quote.at)}, every 15 seconds. Times are in your local time zone.
-          Feed: {q?.feed ?? bars.data?.feed ?? '—'}, which covers trades on the IEX exchange only, so prices and volume can differ
-          from the consolidated quotes TradingView shows.
+          Per-second candles from the Alpaca IEX trade stream, in your local time zone. Blue candles are the forecast for the next{' '}
+          {HORIZON} seconds: each body is the median move and each wick reaches the 80% range; the dotted lines are the 95% range.
+          The stream runs while the server is awake, so the chart refills after a restart. Refreshed {clock(tape.at)}, quote{' '}
+          {clock(quote.at)}. Feed: {q?.feed ?? t?.feed ?? '—'}, which covers IEX trades only, so prices and volume can differ from the
+          consolidated quotes TradingView shows.
         </Sub>
       </Card>
     </>
   );
 }
 
-/* Candles and volume for any set of bars. x holds the labels for each bar. */
-function candleTraces(rows: Row[], x: string[]): Data[] {
-  return [
-    {
-      type: 'candlestick',
-      name: 'Price',
-      x,
-      open: rows.map((r) => r.open),
-      high: rows.map((r) => r.high),
-      low: rows.map((r) => r.low),
-      close: rows.map((r) => r.close),
-      increasing: { line: { color: UP }, fillcolor: UP },
-      decreasing: { line: { color: DOWN }, fillcolor: DOWN },
-      xaxis: 'x',
-      yaxis: 'y',
-    } as Data,
-    {
-      type: 'bar',
-      name: 'Volume',
-      x,
-      y: rows.map((r) => r.volume),
-      marker: { color: rows.map((r) => (r.close >= r.open ? UP : DOWN)) },
-      opacity: 0.45,
-      xaxis: 'x',
-      yaxis: 'y2',
-    } as Data,
-  ];
-}
-
-/* Price pane above, volume pane below, both on the right-hand axis as on TradingView. */
-function paneLayout(range?: [string, string], shapes: Row[] = [], annotations: Row[] = []): Partial<Layout> {
-  return {
-    margin: { l: 16, r: 64, t: 8, b: 32 },
-    paper_bgcolor: 'rgba(0,0,0,0)',
-    plot_bgcolor: 'rgba(0,0,0,0)',
-    font: { color: MUTED, family: 'system-ui, -apple-system, Segoe UI, sans-serif', size: 12 },
-    showlegend: false,
-    dragmode: 'pan',
-    hovermode: 'x unified',
-    xaxis: { type: 'date', rangeslider: { visible: false }, showgrid: false, zeroline: false, range, linecolor: GRID },
-    yaxis: { domain: [0.28, 1], side: 'right', gridcolor: GRID, zeroline: false, tickformat: ',.2f', fixedrange: false },
-    yaxis2: { domain: [0, 0.2], side: 'right', showgrid: false, zeroline: false, tickformat: '.2s' },
-    shapes,
-    annotations,
-  } as Partial<Layout>;
-}
-
-function intradayChart(rows: Row[], price: number | null): { data: Data[]; layout: Partial<Layout> } | null {
-  if (!rows.length) return null;
-  const x = rows.map((r) => localStamp(r.time));
-  const shapes: Row[] = [];
-  const annotations: Row[] = [];
-  if (price != null) {
-    shapes.push({ type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: price, y1: price, line: { color: FORECAST, width: 1, dash: 'dot' } });
-    annotations.push({
-      xref: 'paper',
-      x: 1,
-      xanchor: 'left',
-      yref: 'y',
-      y: price,
-      text: num(price),
-      showarrow: false,
-      font: { color: '#ffffff', size: 11 },
-      bgcolor: FORECAST,
-    });
-  }
-  const layout = paneLayout(undefined, shapes, annotations);
-  return { data: candleTraces(rows, x), layout: { ...layout, xaxis: { ...(layout.xaxis as object), tickformat: '%H:%M' } } as Partial<Layout> };
-}
-
-/* Daily candles with the forecast: a median line and 50, 80 and 95 percent bands. */
+/* Daily candles with the forecast: 50, 80 and 95 percent bands. */
 function DailyPanel({ symbol }: { symbol: string }) {
   const load = useLoad(
     async () => {
@@ -233,9 +253,9 @@ function DailyView({ history, forecast }: { history: Row; forecast: Row }) {
   const [range, setRange] = useState('1Y');
   const bars: Row[] = history.bars ?? [];
   const count = RANGES.find(([name]) => name === range)?.[1] ?? null;
-  const shown = count ? bars.slice(-count) : bars;
+  const shown = useMemo(() => (count ? bars.slice(-count) : bars), [bars, count]);
   const ok = forecast.status === 'ok';
-  const chart = useMemo(() => dailyChart(shown, ok ? forecast : null), [shown, ok, forecast]);
+  const chart = useMemo(() => dailySeries(shown, ok ? forecast : null), [shown, ok, forecast]);
   return (
     <>
       <Card title={`${history.symbol} · ${history.name}`}>
@@ -247,65 +267,27 @@ function DailyView({ history, forecast }: { history: Row; forecast: Row }) {
           ))}
         </div>
         {bars.length ? (
-          <Plot data={chart.data} layout={chart.layout} height={460} label={`${history.symbol} daily candles and forecast`} />
+          <TradingChart
+            label={`${history.symbol} daily candles and forecast`}
+            height={480}
+            seconds={false}
+            fitKey={`${history.symbol}:${range}:${ok}`}
+            candles={chart.candles}
+            volume={chart.volume}
+            forecast={chart.forecast}
+            guides={chart.guides}
+          />
         ) : (
           <Notice kind="info" title="No daily bars" body="No adjusted daily prices are stored for this symbol." />
         )}
         <Sub>
           Daily adjusted prices through {bars.length ? bars[bars.length - 1].price_date : '—'}. Source {history.source}.
-          {ok ? ' The shaded areas are the forecast bands; the dashed line is the median.' : ''}
+          {ok ? ' Blue candles are the forecast: each body is the median move and each wick reaches the 80% range; the dotted lines mark the 95% range.' : ''}
         </Sub>
       </Card>
       <ForecastCard forecast={forecast} />
     </>
   );
-}
-
-function dailyChart(bars: Row[], forecast: Row | null): { data: Data[]; layout: Partial<Layout> } {
-  const x = bars.map((b) => String(b.price_date));
-  const data = candleTraces(bars, x);
-  const shapes: Row[] = [];
-  let range: [string, string] | undefined;
-  if (forecast) {
-    const lastDate = String(forecast.last_date);
-    const dates = [lastDate, ...(forecast.dates as string[])];
-    const levels: [string, string][] = [
-      ['95', 'rgba(41, 98, 255, 0.07)'],
-      ['80', 'rgba(41, 98, 255, 0.13)'],
-      ['50', 'rgba(41, 98, 255, 0.22)'],
-    ];
-    for (const [level, fill] of levels) {
-      const band = forecast.bands[level];
-      if (!band) continue;
-      const low = [forecast.last_close, ...band.low];
-      const high = [forecast.last_close, ...band.high];
-      data.push({ type: 'scatter', mode: 'lines', x: dates, y: low, line: { width: 0 }, hoverinfo: 'skip', showlegend: false } as Data);
-      data.push({
-        type: 'scatter',
-        mode: 'lines',
-        x: dates,
-        y: high,
-        line: { width: 0 },
-        fill: 'tonexty',
-        fillcolor: fill,
-        name: `${level}% band`,
-        hoverinfo: 'skip',
-      } as Data);
-    }
-    data.push({
-      type: 'scatter',
-      mode: 'lines',
-      x: dates,
-      y: [forecast.last_close, ...forecast.median],
-      line: { color: FORECAST, width: 2, dash: 'dash' },
-      name: 'Median forecast',
-      hovertemplate: '%{y:.2f}',
-    } as Data);
-    shapes.push({ type: 'line', xref: 'x', x0: lastDate, x1: lastDate, yref: 'paper', y0: 0, y1: 1, line: { color: MUTED, width: 1, dash: 'dash' } });
-    const first = bars.length ? x[0] : lastDate;
-    range = [first, String(dates[dates.length - 1])];
-  }
-  return { data, layout: paneLayout(range, shapes) };
 }
 
 function ForecastCard({ forecast }: { forecast: Row }) {

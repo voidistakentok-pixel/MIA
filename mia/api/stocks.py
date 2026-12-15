@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 
 import httpx
+import numpy as np
 import polars as pl
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy import func, select
@@ -30,7 +31,8 @@ from mia.market.queries import (
     price_sources,
     search_listings,
 )
-from mia.market.stock_forecast import HORIZON_MAX, forecast
+from mia.market.stock_forecast import HORIZON_MAX, MIN_BARS, fit_walk, forecast
+from mia.market.tape import BAR_LIMIT, Bar, SecondTape
 
 router = APIRouter(prefix="/api/stocks", tags=["stocks"])
 
@@ -315,3 +317,94 @@ async def intraday(symbol: SymbolPath, request: Request) -> dict:
         "fetched_at": datetime.now(UTC).isoformat(),
     }
     return _store(request, "intraday", sym, result)
+
+
+def _tape(request: Request) -> SecondTape:
+    """The per-second stream, started on first use so the API boots without Alpaca keys."""
+    tape = getattr(request.app.state, "tape", None)
+    if tape is None:
+        settings = request.app.state.settings
+        if not settings.alpaca_key_id or not settings.alpaca_secret_key:
+            raise HTTPException(503, "Alpaca credentials are not configured on the server")
+        tape = SecondTape(
+            settings.alpaca_key_id.get_secret_value(), settings.alpaca_secret_key.get_secret_value()
+        )
+        request.app.state.tape = tape
+    return tape
+
+
+def _second_closes(bars: list[Bar]) -> tuple[np.ndarray, np.ndarray]:
+    """One close per second over the last BAR_LIMIT seconds; quiet seconds carry the last close."""
+    last = bars[-1].time
+    first = max(bars[0].time, last - BAR_LIMIT + 1)
+    grid = np.arange(first, last + 1)
+    known = [b for b in bars if b.time >= first]
+    idx = np.array([b.time - first for b in known])
+    vals = np.array([b.close for b in known])
+    pos = np.searchsorted(idx, np.arange(len(grid)), side="right") - 1
+    return grid, vals[pos]
+
+
+@router.get("/{symbol}/seconds")
+async def seconds(
+    symbol: SymbolPath,
+    request: Request,
+    horizon: Annotated[int, Query(ge=1, le=120)] = 60,
+) -> dict:
+    """Per-second candles from the IEX trade stream, plus a forecast of the next seconds."""
+    sym = _symbol(symbol)
+    tape = _tape(request)
+    try:
+        tape.watch(sym)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc)) from exc
+    bars = tape.bars(sym)
+    candles = [
+        {
+            "time": b.time,
+            "open": b.open,
+            "high": b.high,
+            "low": b.low,
+            "close": b.close,
+            "volume": b.volume,
+        }
+        for b in bars
+    ]
+    result: dict[str, Any] = {
+        "symbol": sym,
+        "feed": FEED,
+        "stream": tape.status,
+        "last_error": tape.last_error,
+        "bar_seconds": 1,
+        "bars": candles,
+        "forecast": {"status": "no_trades", "horizon": horizon},
+        "fetched_at": datetime.now(UTC).isoformat(),
+    }
+    if not bars:
+        return result
+    grid, closes = _second_closes(bars)
+    if len(closes) < MIN_BARS:
+        result["forecast"] = {
+            "status": "warming_up",
+            "horizon": horizon,
+            "seconds": int(len(closes)),
+            "seconds_needed": MIN_BARS,
+        }
+        return result
+    key = (sym, int(grid[-1]), horizon)
+    if key not in tape.memo:
+        if len(tape.memo) > 200:
+            tape.memo.clear()
+        fit = fit_walk(closes, horizon, unit="second")
+        fit.pop("last_close")
+        tape.memo[key] = fit
+    fit = tape.memo[key]
+    result["forecast"] = {
+        "status": "ok",
+        "horizon": horizon,
+        "start_time": int(grid[-1]),
+        "times": [int(grid[-1]) + k for k in range(1, horizon + 1)],
+        "last_close": float(closes[-1]),
+        **fit,
+    }
+    return result

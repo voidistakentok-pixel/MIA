@@ -108,25 +108,12 @@ def _direction_test(outcome: np.ndarray, drift_h: np.ndarray, horizon: int) -> d
     return {"n": n, "hits": hits, "hit_rate": hits / n if n else None, "p_value": p_value}
 
 
-def forecast(
-    dates: Sequence[date], closes: Sequence[float], horizon: int = HORIZON_MAX
-) -> dict[str, Any]:
-    """Forecast closes for the next `horizon` trading days. Dates must be ascending."""
-    if not 1 <= horizon <= HORIZON_MAX:
-        raise ValueError(f"horizon must be between 1 and {HORIZON_MAX}")
-    if len(dates) != len(closes):
-        raise ValueError("dates and closes differ in length")
-    c = np.asarray(closes, dtype=float)
-    if not np.all(np.isfinite(c)) or np.any(c <= 0):
-        raise ValueError("closes must be finite and positive")
-    if len(c) < MIN_BARS:
-        return {
-            "status": "insufficient_history",
-            "bars": int(len(c)),
-            "bars_needed": MIN_BARS,
-            "message": f"Needs at least {MIN_BARS} daily bars; {len(c)} stored.",
-        }
+def fit_walk(c: np.ndarray, horizon: int, unit: str = "day") -> dict[str, Any]:
+    """Band forecast for a positive series sampled at a fixed interval.
 
+    The caller checks that there are at least MIN_BARS values and that `horizon` is in
+    range. Paths are in the series' own units, one value per step, with no date labels.
+    """
     lc = np.log(c)
     r = np.diff(lc)
     var = _ewma_variance_states(r)
@@ -160,7 +147,7 @@ def forecast(
     test_mae_model = pooled_mae(test, mean_h)
     test_hits = _direction_test(outcome[test], drift_h[test], horizon)
 
-    # Live forecast from the last close.
+    # Live forecast from the last value.
     t_now = len(c) - 1
     sigma_now = math.sqrt(var[t_now])
     drift_now = _trailing_drift(r, t_now) if drift_name == "trailing" else 0.0
@@ -174,12 +161,6 @@ def forecast(
         }
         for level, (lo, hi) in multipliers.items()
     }
-    future_dates = [
-        str(d)
-        for d in np.busday_offset(
-            np.datetime64(dates[-1]), np.arange(1, horizon + 1), roll="forward"
-        )
-    ]
 
     evidence_ok = (
         drift_name == "trailing"
@@ -194,7 +175,8 @@ def forecast(
             "direction": "up" if end_mu > 0 else "down",
             "reason": (
                 f"Holdout hit rate {test_hits['hit_rate']:.0%} over {test_hits['n']} "
-                f"non-overlapping {horizon}-day forecasts (one-sided p={test_hits['p_value']:.3f})."
+                f"non-overlapping {horizon}-{unit} forecasts "
+                f"(one-sided p={test_hits['p_value']:.3f})."
             ),
         }
     else:
@@ -216,17 +198,12 @@ def forecast(
         direction_call = {"status": "none", "direction": None, "reason": reason}
 
     return {
-        "status": "ok",
-        "method": "EWMA-volatility random walk; drift chosen by walk-forward test",
         "drift_model": drift_name,
-        "last_date": dates[-1].isoformat(),
         "last_close": last_close,
         "horizon": horizon,
-        "dates": future_dates,
         "median": (last_close * np.exp(mu_path)).tolist(),
         "bands": bands,
-        "daily_volatility": sigma_now,
-        "annualised_volatility": sigma_now * math.sqrt(252),
+        "sigma": sigma_now,
         "direction": direction_call,
         "evidence": {
             "origins_total": int(n_origins),
@@ -239,4 +216,41 @@ def forecast(
             "nominal_coverage": {str(level): level / 100 for level in BANDS},
             "directional_test": test_hits,
         },
+    }
+
+
+def forecast(
+    dates: Sequence[date], closes: Sequence[float], horizon: int = HORIZON_MAX
+) -> dict[str, Any]:
+    """Forecast closes for the next `horizon` trading days. Dates must be ascending."""
+    if not 1 <= horizon <= HORIZON_MAX:
+        raise ValueError(f"horizon must be between 1 and {HORIZON_MAX}")
+    if len(dates) != len(closes):
+        raise ValueError("dates and closes differ in length")
+    c = np.asarray(closes, dtype=float)
+    if not np.all(np.isfinite(c)) or np.any(c <= 0):
+        raise ValueError("closes must be finite and positive")
+    if len(c) < MIN_BARS:
+        return {
+            "status": "insufficient_history",
+            "bars": int(len(c)),
+            "bars_needed": MIN_BARS,
+            "message": f"Needs at least {MIN_BARS} daily bars; {len(c)} stored.",
+        }
+    fit = fit_walk(c, horizon, unit="day")
+    future_dates = [
+        str(d)
+        for d in np.busday_offset(
+            np.datetime64(dates[-1]), np.arange(1, horizon + 1), roll="forward"
+        )
+    ]
+    sigma_now = fit.pop("sigma")
+    return {
+        "status": "ok",
+        "method": "EWMA-volatility random walk; drift chosen by walk-forward test",
+        "last_date": dates[-1].isoformat(),
+        "dates": future_dates,
+        "daily_volatility": sigma_now,
+        "annualised_volatility": sigma_now * math.sqrt(252),
+        **fit,
     }

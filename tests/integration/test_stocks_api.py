@@ -216,3 +216,38 @@ async def test_intraday_keeps_latest_session_and_follows_pages(stocks):
     assert [b["close"] for b in body["bars"]] == [2.0, 3.0]
     assert len(seen) == 2
     assert all(r.url.params["timeframe"] == "5Min" for r in seen)
+
+
+async def test_seconds_reports_warming_up_then_forecasts(stocks):
+    from datetime import UTC
+    from datetime import datetime as dt
+
+    from mia.market.tape import SecondTape
+
+    client, _, app = stocks
+    tape = SecondTape("KEY-ID-TEST", "SECRET-TEST", stream=False)
+    app.state.tape = tape
+    base = dt(2026, 12, 14, 14, 30, 0, tzinfo=UTC)
+
+    def stamp(i: int) -> str:
+        return (base + timedelta(seconds=i)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    empty = (await client.get("/api/stocks/ABCD/seconds")).json()
+    assert empty["forecast"]["status"] == "no_trades"
+
+    for i in range(100):
+        tape.add_trade("ABCD", 100.0 + 0.01 * (i % 7), 10, stamp(i))
+    warm = (await client.get("/api/stocks/ABCD/seconds?horizon=30")).json()
+    assert warm["forecast"]["status"] == "warming_up"
+    assert len(warm["bars"]) == 100
+
+    for i in range(100, 400):
+        tape.add_trade("ABCD", 100.0 + 0.01 * (i % 7) + 0.0001 * i, 10, stamp(i))
+    body = (await client.get("/api/stocks/ABCD/seconds?horizon=30")).json()
+    fc = body["forecast"]
+    assert fc["status"] == "ok"
+    assert len(fc["times"]) == len(fc["median"]) == 30
+    assert fc["times"][0] == fc["start_time"] + 1
+    assert set(fc["bands"]) == {"50", "80", "95"}
+    assert fc["direction"]["status"] in {"call", "none"}
+    assert body["stream"] == "idle"

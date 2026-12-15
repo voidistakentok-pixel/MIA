@@ -25,6 +25,7 @@ dependencies = [
     "arch>=7",
     "scikit-learn>=1.5",
     "prometheus-client>=0.26.0",
+    "websockets>=13",
 ]
 
 [project.optional-dependencies]
