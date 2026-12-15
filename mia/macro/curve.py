@@ -56,6 +56,8 @@ def _curve_rows(frame: pl.DataFrame, as_of: datetime) -> pl.DataFrame:
 
 def _by_date(rows: pl.DataFrame) -> dict[date, dict[str, float]]:
     table: dict[date, dict[str, float]] = defaultdict(dict)
+    if rows.is_empty():
+        return {}
     for row in rows.select(["tenor", "obs_date", "value"]).iter_rows(named=True):
         table[row["obs_date"]][row["tenor"]] = row["value"]
     return dict(table)

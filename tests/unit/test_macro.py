@@ -114,6 +114,12 @@ def test_curve_with_no_tenors_reports_no_data():
     assert view["points"] == []
 
 
+def test_curve_history_with_no_known_rows_is_empty_not_an_error():
+    assert curve_history(frame([]), ts("2025-03-05")) == []
+    f = frame([row("BLS.CPI", "2025-01-01", 300, "2025-02-01")])
+    assert curve_history(f, ts("2025-03-05")) == []
+
+
 def test_curve_history_is_newest_first_and_lists_inverted_spreads():
     f = frame(
         [
