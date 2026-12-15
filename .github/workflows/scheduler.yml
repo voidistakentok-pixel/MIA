@@ -9,6 +9,11 @@ on:
     # Second slot: GitHub's scheduler can skip a run, and ingestion is idempotent.
     - cron: "43 18 * * *"
   workflow_dispatch:
+    inputs:
+      alpaca_backfill_start:
+        description: "Optional YYYY-MM-DD: fetch Alpaca daily bars from this date before the normal run (IEX history starts mid-2020)"
+        required: false
+        default: ""
 
 concurrency:
   group: mia-scheduler
@@ -34,4 +39,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --frozen --no-dev
+      - name: Backfill Alpaca daily history
+        if: inputs.alpaca_backfill_start != ''
+        env:
+          BACKFILL_START: ${{ inputs.alpaca_backfill_start }}
+        run: uv run mia ingest ALPACA --start "$BACKFILL_START" --end "$(date -u +%F)"
       - run: uv run mia schedule run --once
