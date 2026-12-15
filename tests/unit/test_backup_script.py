@@ -50,3 +50,17 @@ def test_missing_checksum_file_fails(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert "checksum mismatch" in result.stderr
+
+
+@pytest.mark.skipif(not SCRIPT.exists(), reason="backup script not present")
+def test_tampered_encrypted_dump_fails_checksum_before_decrypting(tmp_path: Path) -> None:
+    dump = tmp_path / "mia-test.dump.enc"
+    dump.write_bytes(b"Salted__original encrypted bytes")
+    digest = hashlib.sha256(dump.read_bytes()).hexdigest()
+    (tmp_path / "mia-test.dump.enc.sha256").write_text(f"{digest}  mia-test.dump.enc\n")
+    dump.write_bytes(b"Salted__tampered encrypted bytes")
+
+    result = _run_verify(dump)
+
+    assert result.returncode != 0
+    assert "checksum mismatch" in result.stderr
