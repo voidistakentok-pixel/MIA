@@ -26,7 +26,7 @@ TOPIC_RULES: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "explanations": (
         r"\b(alternatives?|explanations?|evidence|supports?|confound\w*)\b",
-        ("risk_researcher", "quantitative_researcher"),
+        ("risk_researcher", "quantitative_researcher", "alternative_explanations"),
     ),
     "company": (
         r"\b(company|companies|earnings|revenue|filings?|sec|10-k|10-q|cik|balance sheet)\b",

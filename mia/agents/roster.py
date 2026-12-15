@@ -1,4 +1,4 @@
-"""The fifteen research agents.
+"""The sixteen research agents.
 
 Each agent reads only its declared evidence kinds, states claims that cite keys it read, and says
 plainly what it could not cover. Agents are pure functions of the evidence view: they never touch
@@ -146,9 +146,12 @@ class MarketHistorian(Agent):
     spec: ClassVar[AgentSpec] = AgentSpec(
         code="market_historian",
         name="Market Historian",
-        responsibility="Describes regime labels and how long the current regime has persisted.",
-        data_access=("market_regime", "regime_history", "price_bar"),
-        primary=("market_regime", "regime_history"),
+        responsibility=(
+            "Describes regime labels, how long the current regime has persisted, and past "
+            "windows that resemble the latest price behaviour."
+        ),
+        data_access=("market_regime", "regime_history", "price_bar", "historical_analog"),
+        primary=("market_regime", "regime_history", "historical_analog"),
     )
 
     def analyse(self, view: EvidenceView) -> AnalysisOutput:
@@ -162,6 +165,18 @@ class MarketHistorian(Agent):
         )
         _summary_claims(
             view, history, out, confidence="exploratory", uncertainty=uncertainty, limit=3
+        )
+        analogs = view.items("historical_analog")
+        _summary_claims(
+            view,
+            analogs,
+            out,
+            confidence="exploratory",
+            uncertainty=(
+                "Analogs are past resemblances in one price series. They are not a forecast and "
+                "do not show that history repeats."
+            ),
+            limit=3,
         )
         if regimes and not view.loaded("price_bar"):
             view.request(
@@ -534,6 +549,52 @@ class RiskResearcher(Agent):
         return AnalysisOutput(claims=out, gaps=gaps, payload={"checks": len(checks)})
 
 
+class AlternativeExplanations(Agent):
+    """Lists candidate causes from the stored evidence for a question about a move. It does not
+    rank them or pick one: the record shows what happened near the origin, not what caused it."""
+
+    spec: ClassVar[AgentSpec] = AgentSpec(
+        code="alternative_explanations",
+        name="Alternative Explanations",
+        responsibility="Lists candidate causes with their evidence keys, without ranking them.",
+        data_access=("economic_observation", "market_event"),
+        primary=("economic_observation", "market_event"),
+    )
+
+    def analyse(self, view: EvidenceView) -> AnalysisOutput:
+        gaps: list[str] = []
+        out: list[Claim] = []
+        macro = _items(view, "economic_observation", gaps)
+        events = _items(view, "market_event", gaps)
+
+        def relative_move(item: EvidenceItem) -> float:
+            v = item.values
+            if v.get("change") is None or not v.get("previous"):
+                return 0.0
+            return abs(v["change"] / v["previous"])
+
+        candidates = sorted(macro, key=relative_move, reverse=True)[:3] + events[:3]
+        for item in candidates:
+            _cite(
+                view,
+                out,
+                text=f"Candidate cause to weigh, not established: {item.summary}",
+                subject=f"candidate {item.key}"[:96],
+                keys=[item.key],
+                confidence="exploratory",
+                uncertainty=(
+                    "Candidates are listed from the record without ranking. A recorded "
+                    "change near the origin does not show that it caused a market move."
+                ),
+                direction=_signed_direction(item),
+            )
+        return AnalysisOutput(
+            claims=out,
+            gaps=gaps,
+            payload={"candidates": len(candidates)},
+        )
+
+
 class IndependentValidation(Agent):
     """Reads the validation gates directly, not other agents' claims, and reports gate status per
     item. It runs last and its output is reviewed like any other agent's."""
@@ -597,6 +658,7 @@ ROSTER: tuple[Agent, ...] = (
     PatternDiscovery(),
     ForecastResearcher(),
     RiskResearcher(),
+    AlternativeExplanations(),
     IndependentValidation(),
 )
 AGENTS: dict[str, Agent] = {agent.spec.code: agent for agent in ROSTER}

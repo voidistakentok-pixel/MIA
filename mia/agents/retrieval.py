@@ -15,6 +15,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mia.agents.analogs import find_analogs
 from mia.agents.schemas import EvidenceItem, fmt, make_item
 from mia.db.models import (
     Asset,
@@ -34,6 +35,9 @@ MACRO_SOURCES = ("FRED_CSV", "BLS", "UST")
 FUTURES_SOURCES = ("CFTC",)
 LOOKBACK_DAYS = 730
 PRICE_LOOKBACK_DAYS = 400
+ANALOG_SYMBOL = "SPY"
+ANALOG_WINDOW = 20
+ANALOG_HORIZON = 20
 MAX_COMPANIES = 10
 
 Loader = Callable[[AsyncSession, datetime], Awaitable[tuple[list[EvidenceItem], list[str]]]]
@@ -205,6 +209,62 @@ async def _prices(session: AsyncSession, known_at: datetime):
         )
     if not items:
         return [], [_none_gap("price_bar", known_at)]
+    return items, []
+
+
+async def _analogs(session: AsyncSession, known_at: datetime):
+    """The nearest past windows of the analog symbol's raw closes, known at ``known_at``."""
+    stmt = (
+        select(
+            MarketPrice.price_date,
+            MarketPrice.close,
+            MarketPrice.source_code,
+            MarketPrice.first_available,
+        )
+        .join(Asset, Asset.id == MarketPrice.asset_id)
+        .where(
+            Asset.symbol == ANALOG_SYMBOL,
+            MarketPrice.adjustment == "raw",
+            MarketPrice.price_date <= known_at.date(),
+            MarketPrice.first_available <= known_at,
+        )
+        .order_by(MarketPrice.price_date, MarketPrice.first_available.desc())
+    )
+    rows = (await session.execute(stmt)).all()
+    latest: dict[date, object] = {}
+    for r in rows:
+        latest.setdefault(r.price_date, r)
+    if not latest:
+        return [], [_none_gap("historical analog", known_at)]
+    bars = [(d, float(r.close)) for d, r in sorted(latest.items())]
+    source = latest[max(latest)].source_code
+    analogs, gaps = find_analogs(bars, window=ANALOG_WINDOW, horizon=ANALOG_HORIZON, top=3)
+    if gaps:
+        return [], gaps
+    items: list[EvidenceItem] = []
+    for rank, a in enumerate(analogs, start=1):
+        items.append(
+            make_item(
+                "historical_analog",
+                f"{ANALOG_SYMBOL}-{a.end.isoformat()}",
+                source=source,
+                summary=(
+                    f"{ANALOG_SYMBOL} rank {rank}: the latest {ANALOG_WINDOW} daily returns are "
+                    f"closest in shape to {a.start.isoformat()} to {a.end.isoformat()} "
+                    f"(distance {fmt(a.distance)}). {ANALOG_HORIZON} daily closes after that "
+                    f"window the close moved {fmt(a.forward_return_pct)}%."
+                ),
+                values={
+                    "rank": rank,
+                    "distance": a.distance,
+                    "forward_return_pct": a.forward_return_pct,
+                    "window": ANALOG_WINDOW,
+                    "horizon": ANALOG_HORIZON,
+                    "obs_date": a.end.isoformat(),
+                },
+                observed_at=a.end.isoformat(),
+            )
+        )
     return items, []
 
 
@@ -543,6 +603,7 @@ LOADERS: dict[str, Loader] = {
     "price_bar": _prices,
     "market_regime": _regimes,
     "regime_history": _regimes,
+    "historical_analog": _analogs,
     "asset_relationship": _relationships,
     "forecast_evaluation": _forecasts,
     "market_event": _events,

@@ -34,6 +34,7 @@ EVIDENCE_KINDS: tuple[str, ...] = (
     "news_item",
     "geopolitical_item",
     "options_snapshot",
+    "historical_analog",
 )
 
 # Value fields that carry a sign. A direction on a claim must agree with one of these.
