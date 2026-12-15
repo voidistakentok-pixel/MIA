@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import Select, func, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
 from mia import __version__
@@ -137,7 +138,7 @@ async def _latest_runs(session: Session) -> dict[str, IngestionRun]:
         (
             await session.execute(
                 select(IngestionRun)
-                .distinct(IngestionRun.source_code)
+                .ext(postgresql.distinct_on(IngestionRun.source_code))
                 .order_by(IngestionRun.source_code, IngestionRun.started_at.desc())
             )
         )
@@ -343,7 +344,7 @@ async def series_detail(
                 EconomicObservation.revision_observed,
             )
             .where(*base)
-            .distinct(EconomicObservation.obs_date)
+            .ext(postgresql.distinct_on(EconomicObservation.obs_date))
             .order_by(
                 EconomicObservation.obs_date,
                 EconomicObservation.first_available.desc(),
