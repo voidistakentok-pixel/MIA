@@ -68,6 +68,7 @@ def _technical(adj: pl.DataFrame, provenance: dict[str, Any]) -> dict[str, Any]:
         "drawdown": drawdown_table(adj),
         "volatility_clustering": volatility_clustering(adj),
         "support_resistance": pivot_levels(adj),
+        "support_resistance_basis": "hindsight: pivots confirmed with later bars; descriptive only",
         "data_hash": provenance.get("data_hash"),
     }
 

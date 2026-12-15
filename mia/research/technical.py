@@ -144,6 +144,9 @@ def pivot_levels(
 
     A pivot is a close that is the highest (or lowest) within ``window`` bars on each side.
     Levels are the mean of clustered pivots; only clusters with ``min_touches`` are returned.
+
+    Hindsight: each pivot is confirmed only by the ``window`` bars after it, so these levels use
+    future data. They describe the historical series and must not be used as decision inputs.
     """
     closes = bars.sort("date")["close"].to_numpy().astype(float)
     pivots: list[tuple[float, str]] = []
