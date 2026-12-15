@@ -111,6 +111,35 @@ PAIRS: tuple[PairSpec, ...] = (
         condition=None,
     ),
     PairSpec(
+        "equity_index_vs_ust10y",
+        "SPY log return vs 10-year yield change",
+        "EQUITY.SPY.ADJ_CLOSE",
+        "UST.YC.10Y",
+        "log_diff",
+        "D",
+        "Equity valuations and long yields share discount-rate channels; sign not fixed a priori.",
+        right_transform="diff",
+    ),
+    PairSpec(
+        "equity_vs_hy_oas",
+        "SPY log return vs high-yield spread change",
+        "EQUITY.SPY.ADJ_CLOSE",
+        "FRED.BAMLH0A0HYM2",
+        "log_diff",
+        "D",
+        "Credit stress tends to accompany equity drawdowns.",
+        right_transform="diff",
+    ),
+    PairSpec(
+        "sector_vs_index",
+        "XLK log return vs SPY log return",
+        "EQUITY.XLK.ADJ_CLOSE",
+        "EQUITY.SPY.ADJ_CLOSE",
+        "log_diff",
+        "D",
+        "Technology relative to the broad market; a sector-rotation check.",
+    ),
+    PairSpec(
         "gold_vs_real_rates",
         "Gold log return vs 10-year TIPS real yield change",
         "GOLDAPI.XAU_USD",
@@ -120,29 +149,6 @@ PAIRS: tuple[PairSpec, ...] = (
         "Gold carries no yield, so a rise in real yields raises its opportunity cost.",
         right_transform="diff",
         weekdays_only=True,
-    ),
-)
-
-# Each blocked entry: (key, name, required codes, reason). Reasons are checked against the data.
-BLOCKED_TEMPLATES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
-    (
-        "equity_index_vs_ust10y",
-        "Equity index returns vs 10-year yield change",
-        ("EQUITY_PRICES",),
-        "No equity or ETF prices are stored; market_prices is empty. Needs a price source with "
-        "a permitted licence (see the licence evaluation before any ingestion).",
-    ),
-    (
-        "equity_vs_hy_oas",
-        "Equity returns vs high-yield spread change",
-        ("EQUITY_PRICES",),
-        "No equity or ETF prices are stored.",
-    ),
-    (
-        "sector_vs_index",
-        "Sector ETF returns vs broad index",
-        ("EQUITY_PRICES",),
-        "Requires ETF price history; none is stored.",
     ),
 )
 
@@ -353,7 +359,6 @@ def run_cross_asset(
     economic: pl.DataFrame,
     *,
     missing_codes: list[str],
-    equity_price_assets: int,
 ) -> dict[str, Any]:
     """Run every pair whose inputs exist; report the rest as blocked with the reason."""
     results: list[dict[str, Any]] = []
@@ -366,15 +371,6 @@ def run_cross_asset(
             )
             continue
         results.append(analyse_pair(spec, economic, condition_panel=economic))
-    for key, name, requires, reason in BLOCKED_TEMPLATES:
-        # Equity templates stay listed as blocked even when some prices are stored: the equity
-        # leg is not loaded into this panel yet, so the pair is not computed.
-        if "EQUITY_PRICES" in requires and equity_price_assets > 0:
-            reason = (
-                f"Equity prices are stored for {equity_price_assets} symbols, but the equity leg "
-                "is not loaded into the cross-asset panel yet. Pending the wider universe (K9)."
-            )
-        blocked.append(blocked_record(key, name, reason))
     finalise_tests(results)
     computed = [r["record"] for r in results]
     return {

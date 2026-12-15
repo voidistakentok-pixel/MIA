@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: outstanding-work pass after Phase 12 (GoldAPI gold source, P4-5 technical and event study, gold vs real rates pair, equity blocked-reason fix). Phase 12 added scheduled ingestion, `/ws/live` update notices and `/metrics`. Phases 5 to 11 are committed (Phase 11 is `0544f77`). Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
+Last updated: equity pairs (P4-2) on split-adjusted closes; K16 resolved; K9 substitute universe recorded. Earlier: outstanding-work pass after Phase 12 (GoldAPI gold source, P4-5 technical and event study, gold vs real rates pair, equity blocked-reason fix). Phase 12 added scheduled ingestion, `/ws/live` update notices and `/metrics`. Phases 5 to 11 are committed (Phase 11 is `0544f77`). Phase 4 is the research laboratory; Phase 3 is the market engine and explorer API. Phase 2 sources with credentials-free access are live. This file is the task board. Update it when a task changes state.
 
 ## Task board
 
@@ -35,7 +35,7 @@ Last updated: outstanding-work pass after Phase 12 (GoldAPI gold source, P4-5 te
 | P3-5 | Explorer API: listings, prices, actions, features, index members, coverage | 3 | Done | `mia/api/explorer.py`, `mia/market/queries.py` |
 | P3-6 | Alpaca daily bars | 3 | Done (live) | `mia/ingestion/sources/alpaca.py` |
 | P4-1 | Migration `0005`: research tables (runs, relationships, regimes) | 4 | Done | `database/migrations/versions/0005_research_outputs.py`, `mia/db/models.py` |
-| P4-2 | Cross-asset association tests: Pearson, Spearman, partial correlation, mutual information, lead-lag, rolling correlation, HAC OLS | 4 | Done (8 computed, 3 equity pairs blocked pending K9) | `mia/research/cross_asset.py`, `stats.py` |
+| P4-2 | Cross-asset association tests: Pearson, Spearman, partial correlation, mutual information, lead-lag, rolling correlation, HAC OLS | 4 | Done (11 computed, including 3 equity pairs on split-adjusted closes) | `mia/research/cross_asset.py`, `stats.py` |
 | P4-3 | Pattern discovery: in-sample search, holdout confirmation, BH correction across all tests | 4 | Done | `mia/research/discovery.py`, `multiple_testing.py` |
 | P4-4 | Regimes: stress Gaussian HMM (retrospective), macro rules (Sahm, inflation bands) | 4 | Done | `mia/research/regimes.py` |
 | P4-5 | Technical analysis and event study | 4 | Done (SPY, AAPL, MSFT; 7 usable FOMC events per listing) | `mia/research/per_asset.py`, `technical.py`, `event_study.py` |
@@ -77,7 +77,7 @@ Known limits for Phase 12: one scheduler process per host is assumed. Rate limit
 
 ## Phases 5 to 11 result
 
-All 14 registry sources are `implemented`: 11 public or keyed (including GoldAPI) and 3 user-supplied CSV. The keyed FRED adapter, Alpaca and GoldAPI have run live. Alpaca holds daily bars for SPY, AAPL and MSFT only. No equity or index data exists in the database (K9). The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
+All 14 registry sources are `implemented`: 11 public or keyed (including GoldAPI) and 3 user-supplied CSV. The keyed FRED adapter, Alpaca and GoldAPI have run live. Alpaca holds daily bars for the 18-symbol substitute universe (K9). No index-level data exists in the database. The database has 31 tables across migrations `0001` to `0009`; the head is `0009_autonomous`.
 
 Autonomous run `073a7ab4-b585-4839-aeb1-d50d8065fd2b` produced 4 Validated hypotheses. The holdout test is uncontrolled. Each Validated result also has a controlled holdout, which is the partial correlation after removing the daily VIX change. The control is reported, not gating, by design (`mia/research/autonomous/engine.py`).
 
@@ -96,16 +96,16 @@ Intraday analytics are tested on labelled synthetic bars only. They do not feed 
 
 ## Phase 4 result
 
-Run `b8148060-0a2e-44eb-94af-9bca5aec5ffe` on the dev database (record: `data/research/<run_id>.json`). It supersedes `fcd3f57a`, which predates the gold pair, P4-5 and the equity blocked-reason fix.
+Run `a98802be-4629-498e-bc81-f63ff2f383f1` on the dev database (record: `data/research/<run_id>.json`). It supersedes `b8148060`, which covered only SPY, AAPL and MSFT and left the 3 equity pairs blocked.
 
 | Analysis | Status | Result |
 |---|---|---|
-| Cross-asset associations | 8 computed, 3 blocked | Blocked: the 3 equity pairs, pending the wider equity universe (K9). Gold vs real rates is computed, with a lag caveat (below). Computed pairs are listed with n, lag and caveats |
+| Cross-asset associations | 11 computed, 0 blocked | 18-symbol equity panel. Equity pairs (SPY vs 10-year yield, SPY vs HY OAS, XLK vs SPY) use split-adjusted closes, because raw closes contain split jumps. Gold vs real rates is computed, with a lag caveat (below). Computed pairs are listed with n, lag and caveats |
 | Pattern discovery | Computed | 33 tests on the in-sample period (1990 to 2015-06-30). 7 selected at BH q < 0.05. 5 confirmed on the holdout with the same sign and BH correction |
 | Stress regimes | Computed, retrospective | Gaussian HMM on log VIX, HY OAS and 20-day USD change. BIC chose k = 3 (5,074.7 vs 5,669.7 for k = 2). Full-sample smoothing, so labelled as not tradable |
 | Macro rules | Computed | Sahm trigger (0.5 pp) and inflation bands (1 to 3%), computed from BLS data |
-| Technical analysis | Computed | Indicators for SPY, AAPL and MSFT (250 bars each, latest 2026-12-11) |
-| Event study | Computed | 49 FOMC events. 7 usable per listing (the bars start 2025-12-15). No significant result: BH q is 0.58 for SPY, 0.98 for AAPL and MSFT |
+| Technical analysis | Computed | Indicators for all 18 listings (latest bar 2026-12-11; 1,604 observations each, SPY 1,605 from 2018-11-01) |
+| Event study | Computed | 49 FOMC events, all usable for each of the 18 listings. No significant result: smallest BH q is 0.83 (TLT); SPY, AAPL and MSFT are 0.98 |
 
 Gold vs real rates (`GOLDAPI.XAU_USD` vs `FRED.DFII10`, weekdays, 2016 to 2026, n = 2,732): lag 0 gives r = -0.101 (p = 1.2e-7). Lag -1 gives r = -0.255, and that is the strongest lead-lag value. The verdict is `associated_at_other_lag_after_fdr`. Treat the lag -1 value as a likely timestamp artefact until the GoldAPI daily dates are checked against the rate dates. It is not a finding.
 
@@ -119,13 +119,13 @@ Design rules, enforced in code and tests:
 - Regime output carries a warning when it uses future data.
 - Blocked analyses record their reason. Nothing is filled with placeholder values.
 
-Tests: 229 passed, 64 skipped in the default run. Ruff clean. The research integration tests run against PostgreSQL: empty database records every analysis as blocked, run records are listed and served, and the relationship filter reaches the database.
+Tests: 299 passed against the disposable `mia_test` database (235 passed and 64 skipped without `MIA_TEST_DATABASE_URL`). Ruff clean. The research integration tests run against PostgreSQL: empty database records every analysis as blocked, run records are listed and served, and the relationship filter reaches the database.
 
-Known limits for Phase 4: the equity pairs need the wider equity universe, which is blocked by the Alpaca secret (K16, K9). The event study and technical analysis use only SPY, AAPL and MSFT. The HY OAS series starts in 2023 (FRED), which limits its pairs and the regime window. The HMM is not a real-time signal. Independent review of the research logic was not available, so self-review plus tests and the numpy recomputation are the only checks.
+Known limits for Phase 4: the equity pairs use the 18-symbol substitute universe (K9) and an ETF proxy for the broad market, not index data. The event study and technical analysis use the same 18 substitute listings. The HY OAS series starts in 2023 (FRED), which limits its pairs and the regime window. The HMM is not a real-time signal. Independent review of the research logic was not available, so self-review plus tests and the numpy recomputation are the only checks.
 
 ## Phase 3 result
 
-The explorer works end to end on the recorded fixtures and the integration database. Real price history is limited to SPY, AAPL and MSFT daily bars from Alpaca (IEX feed). The free sources tried (Stooq, Yahoo chart, GDELT) were unusable. Explorer responses report the source explicitly and return 409 when several sources would be mixed silently.
+The explorer works end to end on the recorded fixtures and the integration database. Real price history is limited to 18 Alpaca daily-bar symbols (IEX feed; ETFs and two stocks, see K9). The free sources tried (Stooq, Yahoo chart, GDELT) were unusable. Explorer responses report the source explicitly and return 409 when several sources would be mixed silently.
 
 Design rules, enforced in code and tests:
 
@@ -179,14 +179,14 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K6 | Provider licence terms unverified | Redistribution limits unknown | Verify each provider before relying on it commercially |
 | K7 | SEC requests need a real contact address in the User-Agent | Set `MIA_CONTACT_EMAIL` in `.env` (gitignored) | Operator-supplied address |
 | K8 | Licensed data (options, futures, news, intraday, delisted history) not purchased | Coverage gaps, labelled rather than filled | Written evaluation before purchase (see `docs/PROVIDERS.md`) |
-| K9 | Only SPY, AAPL and MSFT daily bars stored; no index, sector ETF or wider equity history (Stooq, Yahoo excluded, GDELT unusable). The 18-symbol universe cannot load until K16 is fixed | Sector and index pairs are blocked. Technical and event-study results cover only these 3 listings | Fix the Alpaca secret (K16), then load the 18-symbol universe. Or complete a licence evaluation for a price vendor |
+| K9 | Equity universe is a substitute: 18 Alpaca daily-bar symbols (`DEFAULT_SYMBOLS` in `mia/ingestion/sources/alpaca.py`): SPY, QQQ, IWM, DIA, 11 sector SPDRs (XLK, XLF, XLE, XLV, XLI, XLP, XLY, XLU, XLB, XLRE, XLC), TLT, AAPL, MSFT. These are ETFs, not index levels; no index history (e.g. S&P 500 total return) is stored. Stooq and Yahoo excluded; GDELT unusable | Equity pairs and technical/event-study results use ETF proxies, not index data | Complete a licence evaluation for an index price vendor if index history is required |
 | K10 | Gold price now from GoldAPI (`GOLDAPI.XAU_USD`, 2016-01-01 to 2026-12-11). The FRED gold series was withdrawn (404) | Gold vs real rates is computed. The lag -1 result needs a timing check (see Phase 4). GoldAPI licence not yet checked for redistribution | Check the GoldAPI daily timestamps against the rate dates. Verify the GoldAPI licence before any commercial use |
 | K11 | FRED HY OAS series begins 2023 | Short window for HY pairs and regimes | Accept the limit, or a longer licensed series |
 | K12 | Validated `FRED.DCOILWTICO~FRED.DTWEXBGS@1` has controlled holdout r = -0.027 (n = 2,832, about p = 0.16) | The oil and USD link does not survive the VIX control. The control is reported, not gating | Operator decides whether controlled holdout should gate Validated. Until then, treat the result as unconfirmed |
 | K13 | No LLM key; agents run deterministically | Agent text is template-based, not model-written | Add a provider key when available |
 | K14 | Rate limits and the audit log are per process | Multiple workers would each allow the full limit | Run one worker, or add a shared limiter in front |
 | K15 | Backup dump is only checksummed, not encrypted | Dumps hold the full database; protect the backup directory | Encrypt backups at rest before any off-machine copy |
-| K16 | `MIA_ALPACA_KEY_ID` and `MIA_ALPACA_SECRET_KEY` in `.env` hold the same value (prefix `PK`). Both endpoints return HTTP 401 | Equity universe cannot be loaded. The stored SPY, AAPL and MSFT bars are unaffected | You: copy the Alpaca key ID and secret from the Alpaca dashboard (paper or live, as intended) and paste them into `.env` as separate values. Then tell me, and I will load the universe. Rotate the keys, since they were pasted in chat (K5) |
+| K16 | Resolved. Alpaca keys in `.env` now authenticate and the 18-symbol universe loads daily bars. Earlier HTTP 401 came from the key pair in `.env` | None | Rotate the Alpaca keys, since they were pasted in chat (K5) |
 | K17 | GoldAPI free quota: the first backfill ran twice, so about 90 of 150 monthly requests were used (estimate) | Little quota left this month. More gold backfills must wait for the reset or a plan upgrade | Wait for the monthly reset before backfilling again, or upgrade the GoldAPI plan. The adapter never runs unattended |
 
 ## Dependencies on decisions outside the code

@@ -22,9 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from mia.config import Settings
 from mia.db.models import AssetRelationship, MarketRegime
 from mia.research.cross_asset import PAIRS, run_cross_asset
-from mia.research.data import load_economic_panel
+from mia.research.data import load_economic_panel, load_equity_closes
 from mia.research.discovery import UNIVERSE, discover
-from mia.research.per_asset import run_per_asset
+from mia.research.per_asset import SOURCE, run_per_asset
 from mia.research.regimes import fit_stress_regimes, macro_rule_regimes
 
 STRESS_CODES: tuple[str, ...] = ("FRED.VIXCLS", "FRED.BAMLH0A0HYM2", "FRED.DTWEXBGS")
@@ -33,11 +33,21 @@ MACRO_MODEL = "macro_rules_v1"
 
 
 def research_codes() -> list[str]:
-    """Every economic series any analysis in this run reads."""
+    """Every economic series any analysis in this run reads. Equity legs are listed separately."""
     codes: set[str] = set(STRESS_CODES) | set(MACRO_CODES) | {code for code, _ in UNIVERSE}
     for spec in PAIRS:
         codes.update(c for c in (spec.left, spec.right, spec.condition) if c)
+    return sorted(c for c in codes if not c.startswith("EQUITY."))
+
+
+def equity_codes() -> list[str]:
+    """Split-adjusted close columns read from market_prices, one per equity symbol in the pairs."""
+    codes = {c for spec in PAIRS for c in (spec.left, spec.right) if c.startswith("EQUITY.")}
     return sorted(codes)
+
+
+def _equity_symbols() -> tuple[str, ...]:
+    return tuple(code.split(".")[1] for code in equity_codes())
 
 
 def _jsonable(obj: Any) -> Any:
@@ -128,18 +138,22 @@ async def run_research(
     run_id = uuid.uuid4()
     started = datetime.now(UTC)
     codes = research_codes()
+    eq_codes = equity_codes()
     async with sessions() as s:
         panel = await load_economic_panel(s, codes, mode="latest_vintage")
+        equity = await load_equity_closes(s, _equity_symbols(), source=SOURCE, as_of=started)
         equity_assets = int(
             (
                 await s.execute(text("SELECT count(DISTINCT asset_id) FROM market_prices"))
             ).scalar_one()
         )
-    frame = panel.frame
-    missing = _missing(frame, codes)
+    frame = panel.frame.join(equity.frame, on="obs_date", how="full", coalesce=True).sort(
+        "obs_date"
+    )
+    missing = _missing(frame, codes + eq_codes)
     pair_codes = {p.key: (p.left, p.right) for p in PAIRS}
 
-    cross = run_cross_asset(frame, missing_codes=missing, equity_price_assets=equity_assets)
+    cross = run_cross_asset(frame, missing_codes=missing)
     discovery = discover(frame)
 
     stress_missing = [c for c in STRESS_CODES if c in missing]
@@ -209,7 +223,8 @@ async def run_research(
             "FRED history is not point-in-time before ingestion; results use the latest vintage."
         ),
         "panel": panel.provenance,
-        "codes_requested": codes,
+        "equity_panel": equity.provenance,
+        "codes_requested": codes + eq_codes,
         "codes_missing": missing,
         "equity_price_assets": equity_assets,
         "analyses": {

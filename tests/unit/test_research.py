@@ -17,8 +17,15 @@ from fastapi.testclient import TestClient
 from mia.api.app import create_app
 from mia.cli import build_parser
 from mia.config import Settings
+from mia.research.cross_asset import PAIRS, run_cross_asset
 from mia.research.regimes import fit_stress_regimes, macro_rule_regimes
-from mia.research.runner import _finite, _jsonable, _missing, research_codes
+from mia.research.runner import (
+    _finite,
+    _jsonable,
+    _missing,
+    equity_codes,
+    research_codes,
+)
 
 UNREACHABLE = "postgresql+psycopg://u:p@127.0.0.1:1/none"
 
@@ -41,6 +48,30 @@ def test_research_codes_cover_every_analysis_input_once():
     assert codes == sorted(set(codes))
     assert {"FRED.VIXCLS", "FRED.BAMLH0A0HYM2", "FRED.DTWEXBGS"} <= set(codes)
     assert {"BLS.CPI.NSA", "BLS.UNRATE"} <= set(codes)
+    assert not any(c.startswith("EQUITY.") for c in codes)
+
+
+def test_equity_pairs_read_adjusted_closes_and_no_template_is_blocked():
+    assert equity_codes() == ["EQUITY.SPY.ADJ_CLOSE", "EQUITY.XLK.ADJ_CLOSE"]
+    keys = {p.key for p in PAIRS}
+    assert {"equity_index_vs_ust10y", "equity_vs_hy_oas", "sector_vs_index"} <= keys
+
+
+def test_equity_pairs_are_computed_when_their_legs_are_present():
+    rng = np.random.default_rng(7)
+    dates = [date(2020, 1, 1) + timedelta(days=i) for i in range(400)]
+    frame = pl.DataFrame({"obs_date": dates})
+    for code in ("EQUITY.SPY.ADJ_CLOSE", "EQUITY.XLK.ADJ_CLOSE"):
+        frame = frame.with_columns(
+            pl.Series(code, 100 * np.exp(np.cumsum(rng.normal(0, 0.01, 400))))
+        )
+    for code in ("UST.YC.10Y", "FRED.BAMLH0A0HYM2", "FRED.VIXCLS"):
+        frame = frame.with_columns(pl.Series(code, 3 + np.cumsum(rng.normal(0, 0.05, 400))))
+    missing = [c for p in PAIRS for c in (p.left, p.right, p.condition) if c not in frame.columns]
+    out = run_cross_asset(frame, missing_codes=missing)
+    computed = {r["key"] for r in out["computed"]}
+    assert {"equity_index_vs_ust10y", "equity_vs_hy_oas", "sector_vs_index"} <= computed
+    assert not [b for b in out["blocked"] if b["key"].startswith(("equity_", "sector_"))]
 
 
 def test_missing_reports_absent_and_all_null_columns():

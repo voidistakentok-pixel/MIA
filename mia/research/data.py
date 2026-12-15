@@ -20,9 +20,10 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 import polars as pl
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mia.db.models import Asset, MarketPrice
 from mia.market.adjust import adjust_bars, newest_known
 from mia.market.queries import load_actions, load_raw_bars, utc
 
@@ -154,3 +155,40 @@ async def load_adjusted_bars(
         "data_hash": frame_hash(adjusted) if adjusted.height else None,
     }
     return Panel(adjusted, provenance)
+
+
+async def load_equity_closes(
+    session: AsyncSession, symbols: tuple[str, ...], *, source: str, as_of: datetime
+) -> Panel:
+    """Wide panel of split-adjusted closes, one column per symbol, joined on ``obs_date``.
+
+    Raw closes are not used: a split appears as a one-day price drop in them.
+    """
+    listings = (
+        await session.execute(
+            select(Asset.symbol, Asset.id)
+            .join(MarketPrice, MarketPrice.asset_id == Asset.id)
+            .where(
+                Asset.symbol.in_([s.upper() for s in symbols]),
+                MarketPrice.source_code == source,
+                MarketPrice.adjustment == "raw",
+            )
+            .group_by(Asset.symbol, Asset.id)
+        )
+    ).all()
+    wide = pl.DataFrame({"obs_date": []}, schema={"obs_date": pl.Date})
+    provenance: dict[str, Any] = {}
+    for symbol, asset_id in sorted(listings, key=lambda r: r[0]):
+        panel = await load_adjusted_bars(session, asset_id, source=source, as_of=as_of)
+        provenance[symbol] = panel.provenance
+        if not panel.frame.height:
+            continue
+        column = panel.frame.select(
+            pl.col("price_date").alias("obs_date"),
+            pl.col("adj_close").alias(f"EQUITY.{symbol.upper()}.ADJ_CLOSE"),
+        )
+        wide = wide.join(column, on="obs_date", how="full", coalesce=True)
+    return Panel(
+        wide.sort("obs_date"),
+        {"source": source, "as_of": as_of.isoformat(), "listings": provenance},
+    )
