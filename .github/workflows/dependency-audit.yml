@@ -1,0 +1,23 @@
+# Scans the locked dependency set against the PyPI advisory database (scripts/audit_dependencies.sh).
+# Runs on pushes to main, on pull requests, and weekly, so a newly published advisory is caught.
+name: dependency-audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "30 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: bash scripts/audit_dependencies.sh

@@ -57,6 +57,7 @@ Last updated: equity pairs (P4-2) on split-adjusted closes; K16 resolved; K9 sub
 | P12-1 | Scheduled ingestion: `mia schedule run [--once]`, interval, retry with backoff, interrupted-run recovery, skips sources already running | 12 | Done | `mia/ingestion/scheduler.py`, `mia/cli.py` |
 | P12-2 | Live update channel `/ws/live`: version notices only, optional key, connection cap, per-IP limit; dashboard banner | 12 | Done | `mia/api/live.py`, `mia/web/src/App.tsx` |
 | P15-1 | Research Chat (directive section 15). Built as the Agent Desk (P8-1): retrieval of stored records, cited evidence keys, claim validation, no model-written text. Routing extended for historical analogs, evidence and alternative explanations, economic data and industries (`mia/agents/classifier.py`) | 15 | Done on the Agent Desk. Two gaps, see K18 | `mia/agents/classifier.py`, `tests/unit/test_agents.py` |
+| P17-1 | Dependency audit: `scripts/audit_dependencies.sh` (pip-audit on `uv.lock`) now runs in `.github/workflows/dependency-audit.yml` on push, pull request and weekly. Local run: no known vulnerabilities | 17 | Done | `.github/workflows/dependency-audit.yml`, `scripts/audit_dependencies.sh` |
 | P12-3 | Prometheus metrics at `/metrics`: request count and latency by route template; run-state gauges read per scrape | 12 | Done | `mia/api/metrics.py` |
 
 ## Phase 12 result
@@ -190,6 +191,8 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 | K16 | Resolved. Alpaca keys in `.env` now authenticate and the 18-symbol universe loads daily bars. Earlier HTTP 401 came from the key pair in `.env` | None | Rotate the Alpaca keys, since they were pasted in chat (K5) |
 | K18 | Agent Desk gaps against directive section 15: no similarity search over stored conditions ("historical conditions resemble current" is answered by keyword routing to market history, not by a similarity measure); no generated alternative explanations (the explanations topic routes to risk review, which only checks stated claims) | Answers to analog or alternative-explanation questions are weaker than the directive asks | Add a similarity index over stored regime features, and an explanation step that lists competing causes with their evidence keys |
 | K17 | GoldAPI free quota: the first backfill ran twice, so about 90 of 150 monthly requests were used (estimate) | Little quota left this month. More gold backfills must wait for the reset or a plan upgrade | Wait for the monthly reset before backfilling again, or upgrade the GoldAPI plan. The adapter never runs unattended |
+| K19 | Directive sections 16 and 17 name services not built as separate processes, and Redis for caching and coordination. Redis is not used. The API, scheduler and ingestion run in-process on one host, with Postgres for state | Caching and cross-process coordination are absent. Only one worker is safe (K14) | Add Redis only when more than one worker or host is run |
+| K20 | Untrusted external text (news, filings, documents) cannot issue agent instructions because the agents are deterministic and do not execute text. No test pins this rule | Protection is structural, not tested | Add a test that news or filing text containing instructions leaves agent permissions unchanged |
 
 ## Dependencies on decisions outside the code
 
