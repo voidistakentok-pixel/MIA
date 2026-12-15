@@ -173,7 +173,7 @@ Unit tests use the recorded fixtures in `tests/fixtures/` (no network): Treasury
 |---|---|---|---|
 | K1 | Docker Compose stack was unverified | Closed. Verified on Colima: migrate, api readiness and auth, scheduler live runs, data kept across `down`/`up` | None. Re-run on a cloud host with P11-6 |
 | K2 | ~~Identifier uniqueness allows duplicates when `valid_from` is NULL~~ | Closed in Phase 3: `NULLS NOT DISTINCT` constraints | None |
-| K3 | Starlette warns that `httpx` with TestClient is deprecated; SQLAlchemy `distinct()` warning in price and index source queries | Fixed the SQLAlchemy warning (`select(col).distinct()`). The Starlette warning is test-only and remains | Adopt `httpx2` when the test dependencies are next upgraded |
+| K3 | Starlette warns that `httpx` with TestClient is deprecated; SQLAlchemy `distinct()` warning in price and index source queries | Fixed. The SQLAlchemy warning is fixed (`select(col).distinct()`). `httpx2` is now a dev dependency, so the Starlette warning is gone | None |
 | K4 | Port 8765 is held by an unrelated process on this machine | Not used by this project. Port 8766 used for live checks | None needed. Do not kill the process |
 | K5 | FRED and Alpaca keys were supplied in chat; no Nasdaq Data Link key | Nasdaq Data Link data unavailable. The supplied keys were used and are stored only in the git-ignored `.env` | Rotate the FRED and Alpaca keys, since they were pasted in chat. Create a Nasdaq Data Link key only if that source is wanted |
 | K6 | Provider licence terms unverified | Redistribution limits unknown | Verify each provider before relying on it commercially |
