@@ -1,0 +1,24 @@
+# API only, on the Oracle Always Free VM. The database is Neon (MIA_DATABASE_URL in .env); the scheduler runs on GitHub Actions.
+# Start: docker compose -f docker-compose.oracle.yml up -d --build   Logs: docker compose -f docker-compose.oracle.yml logs -f api
+services:
+  api:
+    build: .
+    image: mia-api:oracle
+    env_file: .env
+    environment:
+      MIA_APP_ENV: production
+      MIA_DATA_DIR: /app/data
+      MIA_RUN_MIGRATIONS: "true"
+    volumes:
+      - appdata:/app/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  appdata:

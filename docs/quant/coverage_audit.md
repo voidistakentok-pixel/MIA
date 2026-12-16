@@ -47,3 +47,23 @@ All of these are far below the $120 limit. Nothing has been downloaded.
 
 Any future pull must call `metadata.get_cost` first and refuse to run if the cumulative estimate
 would take the total above the $120 limit. Fetching the data needs explicit authorisation.
+
+## Purchased (step 3)
+
+Submitted 2026-12-16 with `scripts/databento_pull.py --submit`. Estimated total $104.90, under the $110 target and the $120 limit. Costs are billed when each job completes. The job ledger is `data/databento/ledger.json` (gitignored).
+
+| Job | Dataset | Schema | Window (end exclusive) | Estimate | Job ID |
+|---|---|---|---|---|---|
+| ES_1m_2010 | GLBX.MDP3 (`ES.FUT`) | ohlcv-1m | 2010-06-06 → 2026-12-14 | $32.23 | GLBX-20261216-L7BWSQSPFN |
+| SPY_1m_consolidated | EQUS.MINI | ohlcv-1m | 2023-03-28 → 2026-12-15 | $0.30 | EQUS-20261216-BDQW3LJQGA |
+| ALL_US_EQUITIES_1d | EQUS.MINI | ohlcv-1d | 2023-03-28 → 2026-12-15 | $13.53 | EQUS-20261216-B9LDYWCBVP |
+| ALL_US_EQUITIES_1m_recent | EQUS.MINI | ohlcv-1m | 2026-08-14 → 2026-12-15 | $58.84 | EQUS-20261216-X3VC48BRWH |
+
+Coverage gaps this buys:
+
+- **ES 1-minute** from 2010 to 2026-12-13. The last day (2026-12-14) is missing; it costs cents to add later.
+- **SPY 1-minute** (consolidated) only from 2023-03-28. Pre-2023 SPY minutes were not bought: venue-only feeds are not consolidated, and the full-universe pull was far over budget.
+- **Daily SPY** is covered from 2023-03-28 by the all-equities daily job. Earlier SPY daily history needs a separate pull.
+- **The 2026 minute data** for the whole US equity universe starts 2026-08-14 and ends 2026-12-14.
+
+EQUS.MINI jobs stop before 2026-12-15 05:00 UTC, when the dataset requires a live licence. The Databento error for later end dates was a 403.
