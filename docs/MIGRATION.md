@@ -43,28 +43,27 @@ GitHub Actions secret `MIA_DATABASE_URL`: the same Neon URL as the API.
 
 ## Step by step
 
-1. **Neon.** Sign up at https://neon.com/ (no card). Create a project in the region closest to the Render DB (Render dashboard → `mia-database` shows its region). Copy the *direct* (non-pooled) connection string and put it in the local `.env` as `MIA_NEON_URL` (never paste it in chat). It becomes `MIA_DATABASE_URL` with the scheme changed to `postgresql+psycopg://` and `sslmode=require`.
+1. **Neon.** Sign up at https://neon.com/ (no card). Create a project in the region closest to the Render DB (Render dashboard → `mia-database` shows its region). Copy the connection string and put it in the local `.env` as `MIA_NEON_URL` (never paste it in chat). Use the *direct* host (no `-pooler` in the hostname): the pooled host ignores the `search_path=public` setting and cannot see the tables. It becomes `MIA_DATABASE_URL` with the scheme changed to `postgresql+psycopg://` and `sslmode=require`.
 2. **Oracle VM.** Sign up at https://www.oracle.com/cloud/free/ and create an Always Free instance: *Ubuntu 22.04/24.04*, shape *VM.Standard.A1.Flex* (1 OCPU, 6 GB) or *VM.Standard.E2.1.Micro*. Add your SSH public key. In the VCN security list, open ingress TCP 80 and 443. Then on the VM:
    ```
-   sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 caddy
-   sudo usermod -aG docker $USER
-   sudo ufw allow 80,443/tcp   # if ufw is enabled
-   git clone https://github.com/voidistakentok-pixel/MIA.git /opt/mia
+   ssh ubuntu@<vm-public-ip>
+   curl -fsSL https://raw.githubusercontent.com/voidistakentok-pixel/MIA/main/scripts/oracle_bootstrap.sh -o oracle_bootstrap.sh
+   sudo bash oracle_bootstrap.sh mia-api.duckdns.org
    ```
+   The script installs Docker and Caddy, opens ports 80 and 443 in the VM firewall, and clones the repo to `/opt/mia`. It is safe to re-run. Ports 80 and 443 must also be open in the VCN security list (Oracle console).
 3. **DuckDNS.** Sign in at https://www.duckdns.org/, create a subdomain (e.g. `mia-api`) pointing at the VM's public IP.
-4. **Start the API.** On the VM, in `/opt/mia`, create `.env` from the table above, then:
+4. **Start the API.** The file `~/mia-oracle.env` on the Mac has the production values (Neon, API key, keys). Copy it to the VM and run the bootstrap script again:
+   ```
+   scp -i <ssh-key> ~/mia-oracle.env ubuntu@<vm-public-ip>:/tmp/mia.env
+   ssh -i <ssh-key> ubuntu@<vm-public-ip> 'sudo install -m 600 /tmp/mia.env /opt/mia/.env && rm /tmp/mia.env && sudo bash /opt/mia/scripts/oracle_bootstrap.sh mia-api.duckdns.org'
+   ```
+   Then check it directly on the VM:
    ```
    docker compose -f docker-compose.oracle.yml up -d --build
    curl -s http://127.0.0.1:8000/health/ready   # expect 200
    ```
    `docker-compose.oracle.yml` runs only the `api` service, reads the Neon URL, and uses a `/app/data` volume. It does not start Postgres or the scheduler.
-5. **Caddy.** Put this in `/etc/caddy/Caddyfile` and reload with `sudo systemctl reload caddy`:
-   ```
-   mia-api.duckdns.org {
-       reverse_proxy 127.0.0.1:8000
-   }
-   ```
-   Check `https://mia-api.duckdns.org/health/ready` returns 200.
+5. **Caddy.** The bootstrap script writes `/etc/caddy/Caddyfile` (`reverse_proxy 127.0.0.1:8000`) and gets the HTTPS certificate. Check `https://mia-api.duckdns.org/health/ready` returns 200.
 6. **Vercel.** Import the repo at https://vercel.com/new. Set *Root Directory* to `mia/web`, *Build Command* `npm run build`, *Output Directory* `dist`. Set the Vercel build variables above, then deploy.
 7. **Cloudflare Worker.** Sign up at https://dash.cloudflare.com/sign-up, then run:
    ```
