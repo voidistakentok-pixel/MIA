@@ -8,6 +8,7 @@ services:
     environment:
       MIA_APP_ENV: production
       MIA_DATA_DIR: /app/data
+      HOME: /tmp
       MIA_RUN_MIGRATIONS: "true"
     volumes:
       - appdata:/app/data
