@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     alpaca_secret_key: SecretStr | None = None
     nasdaq_data_link_api_key: SecretStr | None = None
     goldapi_key: SecretStr | None = None
+    # Databento historical market data (Quant Research Lab). Metered: see docs/quant/.
+    databento_api_key: SecretStr | None = None
 
     # API perimeter. When api_key is set, every /api/* request must send it in X-API-Key.
     # Required in production. Rate limits are per client IP and per process; 0 disables a limit.
