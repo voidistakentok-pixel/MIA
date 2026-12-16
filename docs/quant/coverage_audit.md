@@ -67,3 +67,13 @@ Coverage gaps this buys:
 - **The 2026 minute data** for the whole US equity universe starts 2026-08-14 and ends 2026-12-14.
 
 EQUS.MINI jobs stop before 2026-12-15 05:00 UTC, when the dataset requires a live licence. The Databento error for later end dates was a 403.
+
+### Status and data notes
+
+All four jobs finished and were downloaded to `data/databento/` (about 1.6 GB, 309 files). The
+ledger is `data/databento/ledger.json`. Databento's job list does not return billed cost, so the
+spend figure stays at the estimate ($104.90) until the Databento portal confirms it.
+
+The ES file uses parent symbology (`ES.FUT`). About 12% of rows are calendar spreads such as
+`ESM0-ESU0`. Keep only outright contracts (symbols without `-`) and build the front-month series
+from them. The SPY and all-equities files use raw symbols and need no such filter.
