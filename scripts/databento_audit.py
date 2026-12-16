@@ -19,7 +19,7 @@ import databento as db
 from mia.config import get_settings
 
 WINDOW_START = "2000-01-01"
-WINDOW_END = "2026-12-17"  # exclusive; covers 2026-12-16
+WINDOW_END = "2026-12-16"  # exclusive; datasets end at 2026-12-16 00:00 UTC
 SCHEMA = "ohlcv-1m"
 DATASETS = ["GLBX.MDP3", "XNAS.ITCH", "ARCX.PILLAR", "DBEQ.BASIC", "EQUS.MINI"]
 TARGETS = {
