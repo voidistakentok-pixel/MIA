@@ -21,6 +21,8 @@ import urllib.request
 SAMPLE_STRING = "AAPL"
 SAMPLE_INT = 1
 TIMEOUT = 60
+# Cloudflare rejects the default Python-urllib agent with 403, so send a descriptive one.
+USER_AGENT = "mia-smoke-test/1.0"
 
 
 def sample_value(schema: dict, name: str) -> str:
@@ -61,7 +63,7 @@ def build_url(base: str, path: str, operation: dict, components: dict) -> str:
 
 
 def call(url: str, api_key: str | None) -> tuple[int, float, str]:
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if api_key:
         headers["X-API-Key"] = api_key
     req = urllib.request.Request(url, headers=headers)
@@ -112,7 +114,9 @@ def main() -> int:
 
 def call_raw(url: str, api_key: str | None) -> str:
     req = urllib.request.Request(
-        url, headers={"Accept": "application/json"} | ({"X-API-Key": api_key} if api_key else {})
+        url,
+        headers={"Accept": "application/json", "User-Agent": USER_AGENT}
+        | ({"X-API-Key": api_key} if api_key else {}),
     )
     with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
         return res.read().decode("utf-8")
