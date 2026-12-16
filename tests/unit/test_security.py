@@ -138,3 +138,34 @@ def test_key_comparison():
     assert key_matches(None, KEY) is False
     assert key_matches("", KEY) is False
     assert key_matches(KEY + "x", KEY) is False
+
+
+def test_cors_allows_listed_origin_preflight_without_key(tmp_path):
+    settings_kwargs = {
+        "api_key": KEY,
+        "cors_origins": "https://mia.example.com/, https://other.test",
+    }
+    with _client(tmp_path, **settings_kwargs) as client:
+        ok = client.options(
+            "/api/_probe",
+            headers={
+                "Origin": "https://mia.example.com",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "x-api-key",
+            },
+        )
+        assert ok.status_code == 200
+        assert ok.headers["access-control-allow-origin"] == "https://mia.example.com"
+        assert "x-api-key" in ok.headers["access-control-allow-headers"].lower()
+
+        denied = client.options(
+            "/api/_probe",
+            headers={"Origin": "https://evil.test", "Access-Control-Request-Method": "GET"},
+        )
+        assert "access-control-allow-origin" not in denied.headers
+
+
+def test_cors_off_by_default(tmp_path):
+    with _client(tmp_path, api_key=KEY) as client:
+        res = client.get("/health", headers={"Origin": "https://mia.example.com"})
+        assert "access-control-allow-origin" not in res.headers

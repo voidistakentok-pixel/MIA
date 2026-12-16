@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # Required in production. Rate limits are per client IP and per process; 0 disables a limit.
     api_key: SecretStr | None = None
     rate_limit_per_minute: int = Field(default=120, ge=0)
+    # Browser origins allowed to call the API cross-origin (comma-separated, e.g. the Vercel site).
+    # Empty means same-origin only. Requests still need X-API-Key; CORS is not authentication.
+    cors_origins: str = ""
     ask_rate_limit_per_minute: int = Field(default=6, ge=0)
     # Open live-update connections allowed at once (see mia/api/live.py).
     live_max_connections: int = Field(default=100, ge=1)
@@ -47,6 +50,10 @@ class Settings(BaseSettings):
     schedule_retries: int = Field(default=2, ge=0)
     schedule_retry_backoff_seconds: float = Field(default=60.0, ge=0)
     schedule_stale_after_minutes: int = Field(default=180, ge=1)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @model_validator(mode="after")
     def _production_database(self) -> "Settings":

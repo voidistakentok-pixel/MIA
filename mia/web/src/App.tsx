@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react';
-import { api, apiKey, saveApiKey, AUTH_EVENT } from './lib/api';
+import { api, apiKey, saveApiKey, AUTH_EVENT, wsUrl } from './lib/api';
 import { int, dt, type Row } from './lib/format';
 import { useLoad } from './lib/useLoad';
 import { initialTheme, storeTheme, type Theme } from './lib/theme';
@@ -71,7 +71,7 @@ type Banner = { text: string; refresh: boolean } | null;
 function useLive(setBanner: (b: Banner) => void) {
   useEffect(() => {
     if (!('WebSocket' in window)) return;
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/live`;
+    const url = wsUrl('/ws/live');
     let known: string | null = null;
     let delay = 1000;
     let stopped = false;

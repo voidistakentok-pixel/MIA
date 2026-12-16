@@ -2,6 +2,18 @@
 const KEY_STORE = 'mia_api_key';
 export const AUTH_EVENT = 'mia:auth-required';
 
+/* Origin of the API (the gateway). Empty means same origin, as in the single-server layout.
+ * Set VITE_API_BASE at build time when the dashboard is hosted elsewhere, e.g. https://api.example.com */
+const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
+
+/* WebSocket URL for an API path, on the same host as the API. */
+export function wsUrl(path: string): string {
+  const base = API_BASE || location.origin;
+  const url = new URL(path, base);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
+
 export function apiKey(): string {
   try {
     return sessionStorage.getItem(KEY_STORE) || '';
@@ -44,7 +56,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
-  const res = await fetch(path, init);
+  const res = await fetch(API_BASE + path, init);
   if (res.status === 401) window.dispatchEvent(new Event(AUTH_EVENT));
   const text = await res.text();
   let data: any = null;

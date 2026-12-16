@@ -4,7 +4,8 @@ import { defineConfig } from 'vite';
 const API = process.env.MIA_API_URL ?? 'http://127.0.0.1:8000';
 
 export default defineConfig({
-  base: '/app/',
+  // MIA_WEB_BASE=/ when the dashboard is hosted at its own origin (Vercel); default /app/ is served by the API.
+  base: process.env.MIA_WEB_BASE ?? '/app/',
   build: {
     outDir: 'dist',
     emptyOutDir: true,

@@ -1,0 +1,12 @@
+# Set ORIGIN_URL to the API's public https URL (no trailing slash) before `wrangler deploy`.
+name = "mia-gateway"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[vars]
+ORIGIN_URL = ""
+
+# Keep-alive: pings the origin's /health every 5 minutes (Cloudflare free plan includes cron triggers).
+[triggers]
+crons = ["*/5 * * * *"]

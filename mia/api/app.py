@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -59,6 +60,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Market Intelligence AI", version=__version__, lifespan=lifespan)
     install_perimeter(app, settings)
+    # Added after the perimeter so CORS is the outer layer: preflight (OPTIONS) needs no API key.
+    if settings.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_methods=["GET", "POST"],
+            allow_headers=["X-API-Key", "Content-Type", "Accept"],
+            max_age=600,
+        )
     install_live(app, settings)
     install_metrics(app, settings)
     app.include_router(explorer.router)

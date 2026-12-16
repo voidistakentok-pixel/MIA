@@ -14,3 +14,5 @@ data/*
 
 # Database dumps and their checksums (research data; never commit).
 backups/
+gateway/node_modules/
+gateway/.wrangler/
