@@ -134,10 +134,16 @@ def fit_walk(c: np.ndarray, horizon: int, unit: str = "day") -> dict[str, Any]:
         valid = np.isfinite(y)
         return float(np.mean(np.abs(y[valid] - m[valid])))
 
-    train_mae_rw = pooled_mae(train, zero_h)
-    train_gain = 1 - pooled_mae(train, drift_h) / train_mae_rw
+    def gain_over_walk(rows: slice) -> float:
+        # A flat stretch has zero random-walk error; the drift cannot improve on it.
+        walk_mae = pooled_mae(rows, zero_h)
+        if walk_mae == 0:
+            return 0.0
+        return 1 - pooled_mae(rows, drift_h) / walk_mae
+
+    train_gain = gain_over_walk(train)
+    test_gain = gain_over_walk(test)
     test_mae_rw = pooled_mae(test, zero_h)
-    test_gain = 1 - pooled_mae(test, drift_h) / test_mae_rw
     drift_name = "trailing" if train_gain > DRIFT_MARGIN and test_gain > 0 else "zero"
     mean_h = drift_h if drift_name == "trailing" else zero_h
 

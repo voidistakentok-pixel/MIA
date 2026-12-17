@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from mia.market.stock_forecast import HORIZON_MAX, MIN_BARS, forecast
+from mia.market.stock_forecast import HORIZON_MAX, MIN_BARS, fit_walk, forecast
 
 
 def _dates(n: int) -> list[date]:
@@ -82,6 +82,14 @@ def test_one_year_of_data_is_too_little_for_a_direction_call() -> None:
     result = forecast(_dates(252), _path(returns))
     assert result["direction"]["status"] == "none"
     assert "forecasts" in result["direction"]["reason"]
+
+
+def test_flat_series_forecasts_without_error() -> None:
+    # A stream with no price movement has zero random-walk error; it must not divide by zero.
+    flat = np.full(MIN_BARS, 100.0)
+    assert fit_walk(flat, 5, unit="second")["drift_model"] == "zero"
+    out = forecast(_dates(MIN_BARS), list(flat), horizon=5)
+    assert out["direction"]["status"] == "none"
 
 
 def test_bad_inputs_are_rejected() -> None:

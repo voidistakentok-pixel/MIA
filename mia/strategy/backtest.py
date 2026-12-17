@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 
 from mia.market.indicators import TRADING_DAYS
+from mia.research.validation import deflated_sharpe, downside_ratios
 from mia.strategy.rules import RULES
 
 MIN_BARS = 400
@@ -84,6 +85,7 @@ def _stats(r: np.ndarray, held: np.ndarray, traded: np.ndarray) -> dict[str, Any
         "turnover_per_year": float(traded.sum() / years),
         "hit_rate": float((r[exposed] > 0).mean()) if exposed.any() else None,
         "mean_return_p_value": p_value,
+        **downside_ratios(r, TRADING_DAYS),
     }
 
 
@@ -140,6 +142,12 @@ def run_backtest(
         best = (float("-inf"), 0)
 
     chosen = sweep[best[1]]
+    # Per-period Sharpe of every setting tried: the chosen one is judged against the whole search.
+    trial_sharpes = [
+        row["in_sample"]["sharpe"] / math.sqrt(TRADING_DAYS)
+        for row in sweep
+        if row["in_sample"]["sharpe"] is not None
+    ]
     exposure = spec.fn(close, **spec.grid[best[1]])
     r, held, traded = _returns(open_, close, exposure, cost_rate)
     bench_exposure = np.ones(n)
@@ -188,4 +196,26 @@ def run_backtest(
     oos_s = result["out_of_sample"]["strategy"]["cagr"]
     oos_b = result["out_of_sample"]["benchmark"]["cagr"]
     result["out_of_sample"]["excess_cagr"] = oos_s - oos_b
+    result["selection"] = _selection_check(r, split, trial_sharpes)
     return result
+
+
+def _selection_check(r: np.ndarray, split: int, trial_sharpes: list[float]) -> dict[str, Any]:
+    """Probability the chosen in-sample Sharpe survives the search over every tried setting.
+
+    Uses in-sample days only. `probability` near 1 means the pick is unlikely to be luck from
+    searching `n_trials` settings. Returns `None` when there is too little history or no Sharpe.
+    """
+    if not trial_sharpes or split - 1 < 4:
+        return {"probability": None, "n_trials": len(trial_sharpes)}
+    try:
+        out = deflated_sharpe(r[1:split], trial_sharpes)
+    except ValueError:
+        return {"probability": None, "n_trials": len(trial_sharpes)}
+    if not math.isfinite(out["probability"]):
+        return {"probability": None, "n_trials": out["n_trials"]}
+    return {
+        "probability": out["probability"],
+        "benchmark_sharpe_annual": out["benchmark_sharpe"] * math.sqrt(TRADING_DAYS),
+        "n_trials": out["n_trials"],
+    }
