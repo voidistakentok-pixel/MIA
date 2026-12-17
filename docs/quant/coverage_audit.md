@@ -77,3 +77,12 @@ spend figure stays at the estimate ($104.90) until the Databento portal confirms
 The ES file uses parent symbology (`ES.FUT`). About 12% of rows are calendar spreads such as
 `ESM0-ESU0`. Keep only outright contracts (symbols without `-`) and build the front-month series
 from them. The SPY and all-equities files use raw symbols and need no such filter.
+
+## Re-check 2026-12-17 (free calls only)
+
+- Databento `metadata.get_dataset_range` for `ohlcv-1d` matches the 1-minute starts above: GLBX.MDP3 2010-06-06, XNAS.ITCH and ARCX.PILLAR 2018-05-01, EQUS.MINI and DBEQ.BASIC 2023-03-28. No Databento dataset in this list reaches 2000 for ES or SPY.
+- Local files in `data/databento/` cover the same windows as the ledger: ES 1m from 2010-06-06, all-equities daily and SPY 1m from 2023-03-28, recent all-equities 1m from 2026-08-14.
+- Alpaca SIP `SPY` 1Day bars start 2016-01-04 (IEX from 2018-11-01). Alpaca cannot fill SPY 2000–2015.
+- Neon `market_prices` holds SPY daily only from 2020-07-27.
+
+Result: SPY 2000–2019 is not available from any source in use, and ES before 2010-06-06 is not available from Databento. The lab stays stopped until the user picks one of the options above.
