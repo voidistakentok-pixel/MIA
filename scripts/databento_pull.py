@@ -37,6 +37,9 @@ JOBS = [
      "stype_in": "raw_symbol", "schema": "ohlcv-1d", "start": "2023-03-28"},
     {"name": "ALL_US_EQUITIES_1m_recent", "dataset": "EQUS.MINI", "symbols": ["ALL_SYMBOLS"],
      "stype_in": "raw_symbol", "schema": "ohlcv-1m", "start": "2026-08-14"},
+    # SPY 1m from NYSE Arca, full 2018–2026 window. Priced at $1.19.
+    {"name": "SPY_1m_arcx_2018", "dataset": "ARCX.PILLAR", "symbols": ["SPY"],
+     "stype_in": "raw_symbol", "schema": "ohlcv-1m", "start": "2018-05-01", "end": "2026-12-15"},
 ]
 
 

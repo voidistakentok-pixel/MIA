@@ -1,4 +1,4 @@
-"""15-minute intraday lab on the local ES front-month archive (no API calls).
+"""15-minute intraday lab on the local ES front-month or SPY archive (no API calls).
 
 Same protocol as run.py: search on the validation window only, charge the search with DSR and RAS,
 read the sealed holdout once and only if the gate passes.
@@ -20,12 +20,12 @@ import numpy as np
 import polars as pl
 
 from mia.research.quant_lab.engine import _ridge_fit, rademacher, ras_sharpe
-from mia.research.quant_lab.run import ES, Protocol, passes_gate
+from mia.research.quant_lab.run import ES, SPY, Protocol, passes_gate
 from mia.research.validation import expected_max_sharpe, probabilistic_sharpe
 
 BAR_NS = 15 * 60 * 10**9
 SESSIONS_PER_YEAR = 252
-HALF_SPREAD_PTS = 0.125  # half of the ES 0.25-point tick, in index points
+HALF_SPREAD_PTS = 0.125  # half of the ES 0.25-point tick, in index points (ES)
 SLIPPAGE = 0.5e-4  # one-way, fraction of price, on top of the half spread
 MOM_LOOKBACKS = (1, 4, 16, 64)  # 15m, 1h, 4h, 16h
 VOL_WINDOW = 64
@@ -33,7 +33,13 @@ REFIT_SESSIONS = 20
 TRAIN_SESSIONS = 60
 MIN_TRAIN_ROWS = 1000
 N_SIMS = 200
-PRIOR_TRIALS = 18  # daily grid (12) and first intraday grid (6), all scored on the validate window
+# Per protocol: (half-spread in price units, trials charged before this grid). ES: 12 daily and 6
+# first-round bar-level trials (18). SPY: 12 daily and 4 overnight (16). Each grid charges all 10
+# of its candidates on top, as the ES round 2 did.
+INSTRUMENTS = {
+    "ES_front_month": (HALF_SPREAD_PTS, 18),
+    "SPY_daily": (0.01, 16),  # one full cent, conservative for a 1-cent quote
+}
 
 
 @dataclass(frozen=True)
@@ -199,12 +205,14 @@ def _predict(cand: Cand, f: dict) -> np.ndarray:
     raise ValueError(cand.kind)
 
 
-def _backtest(f: dict, pred: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _backtest(
+    f: dict, pred: np.ndarray, half_spread: float = HALF_SPREAD_PTS
+) -> tuple[np.ndarray, np.ndarray]:
     c = f["c"]
     ok = np.isfinite(pred) & f["contig_next"]
     pos = np.where(ok & (pred > 0), 1.0, 0.0)
     prev = np.concatenate([[0.0], pos[:-1]])
-    cost = np.abs(pos - prev) * (HALF_SPREAD_PTS / c + SLIPPAGE)
+    cost = np.abs(pos - prev) * (half_spread / c + SLIPPAGE)
     net = pos * f["ret_next"] - cost
     return pos, net
 
@@ -246,20 +254,21 @@ def _buy_and_hold(f: dict) -> tuple[np.ndarray, np.ndarray]:
 
 def search(bars: pl.DataFrame, proto: Protocol = ES) -> dict:
     """Score every candidate on the validation window and charge the search with DSR and RAS."""
+    half_spread, prior = INSTRUMENTS[proto.name]
     f = _features(bars)
     mask = _mask(f["session"], *proto.validate)
     ppy = _ppy(mask, f["session"])
     trials: list[dict] = []
     nets: list[np.ndarray] = []
     for cand in ALL_CANDIDATES:
-        pos, net = _backtest(f, _predict(cand, f))
+        pos, net = _backtest(f, _predict(cand, f), half_spread)
         trials.append({"cand": cand.name, "summary": _metrics(net[mask], pos[mask], ppy)})
         nets.append(net[mask])
     sharpes = np.array([t["summary"]["sharpe"] for t in trials])
     sr_bar = sharpes / math.sqrt(ppy)
     best = int(np.argmax(sharpes))
-    # Charge every trial so far: PRIOR_TRIALS from earlier rounds plus this grid.
-    n_total = PRIOR_TRIALS + len(ALL_CANDIDATES)
+    # Charge every trial so far: the prior trials from earlier rounds plus this grid.
+    n_total = prior + len(ALL_CANDIDATES)
     benchmark = expected_max_sharpe(n_total, float(sr_bar.var(ddof=1)))
     dsr = probabilistic_sharpe(nets[best], benchmark_sr=benchmark)
     dsr["benchmark_sharpe"] = benchmark
@@ -291,11 +300,12 @@ def search(bars: pl.DataFrame, proto: Protocol = ES) -> dict:
 
 
 def spec_hash(proto: Protocol) -> str:
+    half_spread, prior = INSTRUMENTS[proto.name]
     payload = json.dumps(
         {
             "candidates": [c.__dict__ for c in ALL_CANDIDATES],
-            "prior_trials": PRIOR_TRIALS,
-            "costs": [HALF_SPREAD_PTS, SLIPPAGE],
+            "prior_trials": prior,
+            "costs": [half_spread, SLIPPAGE],
             "features": [list(MOM_LOOKBACKS), VOL_WINDOW, REFIT_SESSIONS, TRAIN_SESSIONS],
             "protocol": proto.name,
         },
@@ -311,7 +321,7 @@ def holdout(bars: pl.DataFrame, chosen: dict, sealed_dir: Path, proto: Protocol 
         raise RuntimeError(f"holdout already read: {sealed}")
     f = _features(bars)
     cand = next(c for c in ALL_CANDIDATES if c.name == chosen["chosen"])
-    pos, net = _backtest(f, _predict(cand, f))
+    pos, net = _backtest(f, _predict(cand, f), INSTRUMENTS[proto.name][0])
     mask = _mask(f["session"], *proto.holdout)
     ppy = _ppy(mask, f["session"])
     bh_pos, bh_net = _buy_and_hold(f)
@@ -329,16 +339,19 @@ def holdout(bars: pl.DataFrame, chosen: dict, sealed_dir: Path, proto: Protocol 
     return result
 
 
-def main() -> None:  # pragma: no cover - manual entry point
-    root = Path("data")
-    bars = to_15m(pl.read_parquet(root / "quant" / "es_1m_front.parquet"))
-    res = search(bars)
+def main(proto: Protocol = ES) -> None:  # pragma: no cover - manual entry point
+    root = Path("data") / "quant"
+    if proto is SPY:
+        bars = to_15m(pl.read_parquet(root / "spy_1m_arcx.parquet"))
+    else:
+        bars = to_15m(pl.read_parquet(root / "es_1m_front.parquet"))
+    res = search(bars, proto)
     print(json.dumps(res, indent=2, default=float))
     ok, why = passes_gate(res)
     if not ok:
         print(f"holdout NOT run: {why}")
         return
-    print(json.dumps(holdout(bars, res, root / "quant" / "sealed"), indent=2, default=float))
+    print(json.dumps(holdout(bars, res, root / "sealed", proto), indent=2, default=float))
 
 
 if __name__ == "__main__":  # pragma: no cover
