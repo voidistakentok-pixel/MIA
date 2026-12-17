@@ -23,3 +23,12 @@ open and close, same four candidates. Costs: 0.01 USD half-spread (one full cent
 1-cent quote) plus 0.5 bp slippage per side. DSR charged 12 prior SPY trials plus 4 = 16.
 Gate as above. Round 4 result (validate, 503 sessions): `on_always` 1.17, `on_after_down` 0.91,
 `on_after_up` 0.75, `id_always` −0.51. DSR 0.405 < 0.95, RAS −0.526. Gate fails; SPY holdout NOT read.
+
+SPY round 5 (pre-registered before any SPY intraday run, 2026-12-17): the 10-candidate intraday
+grid from ES rounds 1–2 (`ALL_CANDIDATES`, unchanged), run on SPY 15-minute bars aggregated from
+NYSE Arca (ARCX.PILLAR) 1-minute, regular session only (09:30–15:59 ET; 09:30–12:59 on early
+closes). Unadjusted prices. Validate window 2018-05-01 to 2019-12-31 (the 1-minute archive starts
+2018-05-01, so the validate window is shorter than the 2018–2019 SPY window in the protocol). Holdout
+2020–2026. Costs: 0.01 USD half-spread plus 0.5 bp slippage per side. DSR charges 16 prior SPY trials
+plus 10 = 26. Volume is single-venue (about 3.6× below consolidated), so the ridge volume feature
+uses ARCX volume; the z-score is scale-free but not identical to consolidated. Gate as above.
