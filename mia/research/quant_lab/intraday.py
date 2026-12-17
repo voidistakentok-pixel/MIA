@@ -21,7 +21,7 @@ import polars as pl
 
 from mia.research.quant_lab.engine import _ridge_fit, rademacher, ras_sharpe
 from mia.research.quant_lab.run import ES, Protocol, passes_gate
-from mia.research.validation import deflated_sharpe
+from mia.research.validation import expected_max_sharpe, probabilistic_sharpe
 
 BAR_NS = 15 * 60 * 10**9
 SESSIONS_PER_YEAR = 252
@@ -33,13 +33,14 @@ REFIT_SESSIONS = 20
 TRAIN_SESSIONS = 60
 MIN_TRAIN_ROWS = 1000
 N_SIMS = 200
+PRIOR_TRIALS = 18  # daily grid (12) and first intraday grid (6), all scored on the validate window
 
 
 @dataclass(frozen=True)
 class Cand:
     name: str
-    kind: str  # "mom" (long if past return > 0), "rev" (long if past return < 0), "ridge"
-    lookback: int = 1  # bars, for mom and rev
+    kind: str  # "mom" / "rev" on bars, "ridge", or "sess_mom" / "sess_rev" on sessions
+    lookback: int = 1  # bars for mom/rev, sessions for sess_mom/sess_rev
     alpha: float = 0.0  # ridge penalty, for ridge
 
 
@@ -52,6 +53,16 @@ CANDIDATES = (
     Cand("rev_1h", "rev", lookback=4),
     Cand("ridge_multi", "ridge", alpha=100.0),
 )
+
+# Pre-registered low-turnover set (2026-12-17, before any run). The position is set once per
+# session from completed sessions only, so it changes about once per session instead of every bar.
+SESSION_CANDIDATES = (
+    Cand("sess_mom_1d", "sess_mom", lookback=1),
+    Cand("sess_rev_1d", "sess_rev", lookback=1),
+    Cand("sess_mom_5d", "sess_mom", lookback=5),
+    Cand("sess_mom_20d", "sess_mom", lookback=20),
+)
+ALL_CANDIDATES = CANDIDATES + SESSION_CANDIDATES
 
 
 def to_15m(minute: pl.DataFrame) -> pl.DataFrame:
@@ -157,6 +168,23 @@ def _ridge_predict(f: dict, alpha: float) -> np.ndarray:
     return pred
 
 
+def _session_return(f: dict, lookback: int) -> np.ndarray:
+    """Log return over the `lookback` completed sessions before each bar's session.
+
+    Session k's value uses closes of sessions k-1-lookback..k-1 only, so it is known at k's open.
+    """
+    ss = f["sess_start"]
+    n = f["n"]
+    last = np.append(ss[1:] - 1, n - 1)
+    close_last = f["c"][last]
+    nsess = len(ss)
+    sig = np.full(nsess, np.nan)
+    for k in range(lookback + 1, nsess):
+        sig[k] = math.log(close_last[k - 1] / close_last[k - 1 - lookback])
+    counts = np.diff(np.append(ss, n))
+    return np.repeat(sig, counts)
+
+
 def _predict(cand: Cand, f: dict) -> np.ndarray:
     if cand.kind == "mom":
         return f["mom"][cand.lookback]
@@ -164,6 +192,10 @@ def _predict(cand: Cand, f: dict) -> np.ndarray:
         return -f["mom"][cand.lookback]
     if cand.kind == "ridge":
         return _ridge_predict(f, cand.alpha)
+    if cand.kind == "sess_mom":
+        return _session_return(f, cand.lookback)
+    if cand.kind == "sess_rev":
+        return -_session_return(f, cand.lookback)
     raise ValueError(cand.kind)
 
 
@@ -219,21 +251,26 @@ def search(bars: pl.DataFrame, proto: Protocol = ES) -> dict:
     ppy = _ppy(mask, f["session"])
     trials: list[dict] = []
     nets: list[np.ndarray] = []
-    for cand in CANDIDATES:
+    for cand in ALL_CANDIDATES:
         pos, net = _backtest(f, _predict(cand, f))
         trials.append({"cand": cand.name, "summary": _metrics(net[mask], pos[mask], ppy)})
         nets.append(net[mask])
     sharpes = np.array([t["summary"]["sharpe"] for t in trials])
     sr_bar = sharpes / math.sqrt(ppy)
     best = int(np.argmax(sharpes))
-    dsr = deflated_sharpe(nets[best], sr_bar)
+    # Charge every trial so far: PRIOR_TRIALS from earlier rounds plus this grid.
+    n_total = PRIOR_TRIALS + len(ALL_CANDIDATES)
+    benchmark = expected_max_sharpe(n_total, float(sr_bar.var(ddof=1)))
+    dsr = probabilistic_sharpe(nets[best], benchmark_sr=benchmark)
+    dsr["benchmark_sharpe"] = benchmark
+    dsr["n_trials"] = n_total
     matrix_ = np.column_stack(nets)
     complexity = rademacher(matrix_, n_sims=N_SIMS, seed=0)
     ras = ras_sharpe(
         observed_sr_per_period=float(sr_bar[best]),
         complexity=complexity,
         n_periods=int(matrix_.shape[0]),
-        n_strategies=len(CANDIDATES),
+        n_strategies=n_total,
         delta=0.05,
     )
     bh_pos, bh_net = _buy_and_hold(f)
@@ -256,7 +293,8 @@ def search(bars: pl.DataFrame, proto: Protocol = ES) -> dict:
 def spec_hash(proto: Protocol) -> str:
     payload = json.dumps(
         {
-            "candidates": [c.__dict__ for c in CANDIDATES],
+            "candidates": [c.__dict__ for c in ALL_CANDIDATES],
+            "prior_trials": PRIOR_TRIALS,
             "costs": [HALF_SPREAD_PTS, SLIPPAGE],
             "features": [list(MOM_LOOKBACKS), VOL_WINDOW, REFIT_SESSIONS, TRAIN_SESSIONS],
             "protocol": proto.name,
@@ -272,7 +310,7 @@ def holdout(bars: pl.DataFrame, chosen: dict, sealed_dir: Path, proto: Protocol 
     if sealed.exists():
         raise RuntimeError(f"holdout already read: {sealed}")
     f = _features(bars)
-    cand = next(c for c in CANDIDATES if c.name == chosen["chosen"])
+    cand = next(c for c in ALL_CANDIDATES if c.name == chosen["chosen"])
     pos, net = _backtest(f, _predict(cand, f))
     mask = _mask(f["session"], *proto.holdout)
     ppy = _ppy(mask, f["session"])

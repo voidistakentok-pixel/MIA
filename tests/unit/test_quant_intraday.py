@@ -8,8 +8,8 @@ import numpy as np
 import polars as pl
 
 from mia.research.quant_lab.intraday import (
+    ALL_CANDIDATES,
     BAR_NS,
-    CANDIDATES,
     _backtest,
     _features,
     _predict,
@@ -50,7 +50,7 @@ def test_predictions_are_causal() -> None:
     trunc = full.head(cut)
     f_full = _features(full)
     f_trunc = _features(trunc)
-    for cand in CANDIDATES:
+    for cand in ALL_CANDIDATES:
         p_full = _predict(cand, f_full)[:cut]
         p_trunc = _predict(cand, f_trunc)
         assert np.allclose(p_full, p_trunc, equal_nan=True), cand.name
@@ -59,7 +59,7 @@ def test_predictions_are_causal() -> None:
 def test_flat_across_session_breaks() -> None:
     bars = _bars(drop={50, 51, 300})
     f = _features(bars)
-    for cand in CANDIDATES:
+    for cand in ALL_CANDIDATES:
         pos, net = _backtest(f, _predict(cand, f))
         assert np.all(pos[~f["contig_next"]] == 0.0), cand.name
         assert np.all(np.isfinite(net)), cand.name
