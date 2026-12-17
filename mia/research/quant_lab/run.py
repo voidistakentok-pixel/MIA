@@ -62,14 +62,24 @@ PROTOCOLS = {"es": ES, "spy": SPY}
 
 def spec_hash(spec: Spec, proto: Protocol) -> str:
     payload = json.dumps(
-        {"spec": asdict(spec), "protocol": proto.name, "grid": [GRID_ALPHA, GRID_TURB]},
+        {
+            "spec": asdict(spec),
+            "protocol": proto.name,
+            "grid": [GRID_ALPHA, GRID_TURB, "trend200", "hgb"],
+        },
         sort_keys=True,
     )
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 def _grid() -> list[Spec]:
-    return [Spec(alpha=a, turbulence_filter=t) for a, t in itertools.product(GRID_ALPHA, GRID_TURB)]
+    """Pre-registered candidate set. Changing it changes the multiple-testing penalty."""
+    ridge = [
+        Spec(alpha=a, turbulence_filter=t) for a, t in itertools.product(GRID_ALPHA, GRID_TURB)
+    ]
+    trend = [Spec(model="trend200", turbulence_filter=t) for t in GRID_TURB]
+    hgb = [Spec(model="hgb", turbulence_filter=t) for t in GRID_TURB]
+    return ridge + trend + hgb
 
 
 def _window(dates: np.ndarray, lo: date, hi: date) -> np.ndarray:

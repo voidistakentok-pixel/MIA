@@ -20,8 +20,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import NDArray
 from scipy import stats
+from sklearn.ensemble import HistGradientBoostingRegressor
 
-from mia.research.quant_lab.features import build, matrix, zscore_causal
+from mia.research.quant_lab.features import _rolling, build, matrix, zscore_causal
 from mia.research.quant_lab.turbulence import turbulence, turbulent_flag
 
 FloatArray = NDArray[np.float64]
@@ -31,6 +32,7 @@ PURGE = 1  # bars between the last training label and the test bar
 
 @dataclass(frozen=True)
 class Spec:
+    model: str = "ridge"  # "ridge" | "hgb" | "trend200"
     alpha: float = 10.0  # ridge penalty on z-scored features
     cost_bps: float = 1.0  # per unit of position change, on top of the spread
     # Full quoted spread as a fraction of price. None means estimate it with Roll (diagnostic only:
@@ -40,9 +42,11 @@ class Spec:
     min_train: int = 252
 
     def key(self) -> str:
-        return (
-            f"ridge(a={self.alpha:g}),cost={self.cost_bps:g}bp,turb={int(self.turbulence_filter)}"
-        )
+        if self.model == "ridge":
+            tag = f"ridge(a={self.alpha:g})"
+        else:
+            tag = self.model
+        return f"{tag},cost={self.cost_bps:g}bp,turb={int(self.turbulence_filter)}"
 
 
 @dataclass
@@ -99,23 +103,46 @@ def run(
     spread = spec.spread_frac if spec.spread_frac is not None else roll_spread(close)
 
     pred = np.full(n, np.nan)
-    coef = None
-    for t in range(n):
-        if t % refit_every == 0 or coef is None:
-            # Bar s has label ret_next[s], known at s+1. Keep only s <= t-1-PURGE.
-            last = t - 1 - PURGE
-            if last < spec.min_train:
-                coef = None
+    if spec.model == "trend200":
+        # Causal, unfitted trend rule: close relative to its 200-day average.
+        pred = close / _rolling(close, 200, "mean") - 1.0
+    else:
+        coef = None
+        model = None
+        for t in range(n):
+            if t % refit_every == 0:
+                # Bar s has label ret_next[s], known at s+1. Keep only s <= t-1-PURGE.
+                last = t - 1 - PURGE
+                coef, model = None, None
+                if last < spec.min_train:
+                    continue
+                idx = np.arange(0, last + 1)
+                lab = np.isfinite(ret_next[idx])
+                if spec.model == "hgb":
+                    # Trees handle NaN natively; keep every bar with a known label.
+                    keep = lab & np.any(np.isfinite(Z[idx]), axis=1)
+                    if keep.sum() < spec.min_train:
+                        continue
+                    model = HistGradientBoostingRegressor(
+                        max_depth=3,
+                        max_iter=200,
+                        learning_rate=0.05,
+                        l2_regularization=1.0,
+                        min_samples_leaf=50,
+                        random_state=0,
+                    ).fit(Z[idx][keep], ret_next[idx][keep])
+                else:
+                    keep = lab & np.all(np.isfinite(Z[idx]), axis=1)
+                    if keep.sum() < spec.min_train:
+                        continue
+                    coef = _ridge_fit(Z[idx][keep], ret_next[idx][keep], spec.alpha)
+            if not np.all(np.isfinite(Z[t])):
                 continue
-            idx = np.arange(0, last + 1)
-            ok = np.all(np.isfinite(Z[idx]), axis=1) & np.isfinite(ret_next[idx])
-            if ok.sum() < spec.min_train:
-                coef = None
-                continue
-            coef = _ridge_fit(Z[idx][ok], ret_next[idx][ok], spec.alpha)
-        if coef is None or not np.all(np.isfinite(Z[t])):
-            continue
-        pred[t] = coef[0] + Z[t] @ coef[1:]
+            if spec.model == "hgb":
+                if model is not None:
+                    pred[t] = model.predict(Z[t : t + 1])[0]
+            elif coef is not None:
+                pred[t] = coef[0] + Z[t] @ coef[1:]
 
     position = np.zeros(n)
     for t in range(n):
