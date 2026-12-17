@@ -75,3 +75,22 @@ def test_overnight_leg_drops_multi_day_gap() -> None:
         pos, net = _backtest(cand, f)
         assert pos[gap_idx] == 0.0, cand.name
         assert net[gap_idx] == 0.0, cand.name
+
+
+def test_daily_sessions_uses_daily_open_and_close():
+    from mia.research.quant_lab.overnight import daily_sessions
+
+    d = pl.DataFrame(
+        {
+            "date": [dt.date(2018, 1, 3), dt.date(2018, 1, 2)],
+            "open": [101.0, 100.0],
+            "high": [102.0, 101.0],
+            "low": [99.0, 99.0],
+            "close": [101.5, 100.5],
+            "volume": [1, 1],
+        }
+    )
+    s = daily_sessions(d)
+    assert s["date"].to_list() == [dt.date(2018, 1, 2), dt.date(2018, 1, 3)]
+    assert s["rth_open"].to_list() == [100.0, 101.0]
+    assert s["rth_close"].to_list() == [100.5, 101.5]

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import sys
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
@@ -23,7 +24,7 @@ import polars as pl
 
 from mia.research.quant_lab.engine import rademacher, ras_sharpe
 from mia.research.quant_lab.intraday import HALF_SPREAD_PTS, N_SIMS, SLIPPAGE
-from mia.research.quant_lab.run import ES, Protocol, passes_gate
+from mia.research.quant_lab.run import ES, SPY, Protocol, passes_gate
 from mia.research.validation import expected_max_sharpe, probabilistic_sharpe
 
 SESSIONS_PER_YEAR = 252
@@ -32,9 +33,15 @@ RTH_END = time(16, 0)
 FIRST_BAR_BY = time(9, 35)  # a session needs a regular-session bar by 09:35 ...
 LAST_BAR_FROM = time(15, 55)  # ... and one at or after 15:55, so its open and close are real
 MAX_OVERNIGHT_GAP_DAYS = 4  # an overnight leg may not span a data gap longer than a long weekend
-# Every trial already charged to the ES holdout: 12 daily, 6 bar-level and 10 session-level
-# intraday (28 total). This grid adds 4 more, so the search is charged 32.
-PRIOR_TRIALS = 28
+# Trials already charged to each protocol's holdout. ES: 12 daily, 6 bar-level and 10 session-level
+# intraday (28). SPY: 12 daily (the daily grid). Each overnight grid adds its own 4.
+PRIOR_TRIALS = {"ES_front_month": 28, "SPY_daily": 12}
+# Half-spread in price units per instrument and one-way slippage as a fraction of price. SPY quotes
+# a 1-cent spread, so a full cent is charged as the half-spread: conservative by design.
+COSTS = {
+    "ES_front_month": (HALF_SPREAD_PTS, SLIPPAGE),
+    "SPY_daily": (0.01, SLIPPAGE),
+}
 
 
 @dataclass(frozen=True)
@@ -52,6 +59,11 @@ CANDIDATES = (
     Cand("on_after_up", "overnight", "after_up"),
     Cand("id_always", "intraday", "always"),
 )
+
+
+def daily_sessions(d: pl.DataFrame) -> pl.DataFrame:
+    """Session open and close from daily OHLC bars (SPY). Uses adjusted open and close."""
+    return d.sort("date").select("date", rth_open=pl.col("open"), rth_close=pl.col("close"))
 
 
 def sessions(minute: pl.DataFrame) -> pl.DataFrame:
@@ -80,21 +92,21 @@ def sessions(minute: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _legs(s: pl.DataFrame) -> dict:
+def _legs(s: pl.DataFrame, half_spread: float = HALF_SPREAD_PTS, slip: float = SLIPPAGE) -> dict:
     o = s["rth_open"].to_numpy().astype(float)
     c = s["rth_close"].to_numpy().astype(float)
     n = o.size
     on_gross = np.zeros(n)
     on_cost = np.zeros(n)
     on_gross[1:] = o[1:] / c[:-1] - 1.0
-    on_cost[1:] = HALF_SPREAD_PTS / c[:-1] + HALF_SPREAD_PTS / o[1:] + 2 * SLIPPAGE
+    on_cost[1:] = half_spread / c[:-1] + half_spread / o[1:] + 2 * slip
     # Overnight legs that span a data gap are not overnight: drop them from every candidate.
     gap = np.zeros(n, dtype=bool)
     days = np.diff(s["date"].to_numpy()).astype("timedelta64[D]").astype(int)
     gap[1:] = days > MAX_OVERNIGHT_GAP_DAYS
     on_gross[gap] = np.nan
     id_gross = c / o - 1.0
-    id_cost = HALF_SPREAD_PTS / o + HALF_SPREAD_PTS / c + 2 * SLIPPAGE
+    id_cost = half_spread / o + half_spread / c + 2 * slip
     prev_id = np.zeros(n)  # prior session's regular-session return, known at that close
     prev_id[1:] = c[:-1] / o[:-1] - 1.0
     close_to_close = np.zeros(n)
@@ -156,9 +168,13 @@ def _summary(net: np.ndarray, pos: np.ndarray) -> dict:
     }
 
 
-def search(minute: pl.DataFrame, proto: Protocol = ES) -> dict:
-    """Score every candidate on the validation window and charge the search with DSR and RAS."""
-    f = _legs(sessions(minute))
+def search(sess: pl.DataFrame, proto: Protocol = ES) -> dict:
+    """Score every candidate on the validation window and charge the search with DSR and RAS.
+
+    `sess` is the session frame from `sessions` (ES, 1m bars) or `daily_sessions` (SPY).
+    """
+    half_spread, slip = COSTS[proto.name]
+    f = _legs(sess, half_spread, slip)
     mask = _mask(f["date"], *proto.validate)
     trials, nets = [], []
     for cand in CANDIDATES:
@@ -168,7 +184,7 @@ def search(minute: pl.DataFrame, proto: Protocol = ES) -> dict:
     sharpes = np.array([t["summary"]["sharpe"] for t in trials])
     sr_bar = sharpes / math.sqrt(SESSIONS_PER_YEAR)
     best = int(np.argmax(sharpes))
-    n_total = PRIOR_TRIALS + len(CANDIDATES)
+    n_total = PRIOR_TRIALS[proto.name] + len(CANDIDATES)
     benchmark = expected_max_sharpe(n_total, float(sr_bar.var(ddof=1)))
     dsr = probabilistic_sharpe(nets[best], benchmark_sr=benchmark)
     matrix_ = np.column_stack(nets)
@@ -206,8 +222,8 @@ def spec_hash(proto: Protocol) -> str:
     payload = json.dumps(
         {
             "candidates": [c.__dict__ for c in CANDIDATES],
-            "prior_trials": PRIOR_TRIALS,
-            "costs": [HALF_SPREAD_PTS, SLIPPAGE],
+            "prior_trials": PRIOR_TRIALS[proto.name],
+            "costs": list(COSTS[proto.name]),
             "session": [
                 RTH_START.isoformat(),
                 RTH_END.isoformat(),
@@ -221,12 +237,12 @@ def spec_hash(proto: Protocol) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-def holdout(minute: pl.DataFrame, chosen: dict, sealed_dir: Path, proto: Protocol = ES) -> dict:
+def holdout(sess: pl.DataFrame, chosen: dict, sealed_dir: Path, proto: Protocol = ES) -> dict:
     """One-time holdout read for the frozen candidate. Refuses if already sealed."""
     sealed = sealed_dir / f"{proto.name}_overnight_holdout.json"
     if sealed.exists():
         raise RuntimeError(f"holdout already read: {sealed}")
-    f = _legs(sessions(minute))
+    f = _legs(sess, *COSTS[proto.name])
     cand = next(c for c in CANDIDATES if c.name == chosen["chosen"])
     pos, net = _backtest(cand, f)
     mask = _mask(f["date"], *proto.holdout)
@@ -246,14 +262,18 @@ def holdout(minute: pl.DataFrame, chosen: dict, sealed_dir: Path, proto: Protoco
 
 def main() -> None:  # pragma: no cover - manual entry point
     root = Path("data")
-    minute = pl.read_parquet(root / "quant" / "es_1m_front.parquet")
-    res = search(minute)
+    proto = SPY if "--spy" in sys.argv else ES
+    if proto is SPY:
+        sess = daily_sessions(pl.read_parquet(root / "quant" / "spy_daily.parquet"))
+    else:
+        sess = sessions(pl.read_parquet(root / "quant" / "es_1m_front.parquet"))
+    res = search(sess, proto)
     print(json.dumps(res, indent=2, default=float))
     ok, why = passes_gate(res)
     if not ok:
         print(f"holdout NOT run: {why}")
         return
-    print(json.dumps(holdout(minute, res, root / "quant" / "sealed"), indent=2, default=float))
+    print(json.dumps(holdout(sess, res, root / "quant" / "sealed", proto), indent=2, default=float))
 
 
 if __name__ == "__main__":  # pragma: no cover
